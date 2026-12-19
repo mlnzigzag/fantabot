@@ -19,6 +19,11 @@ LOG=${FANTABOT_UPDATE_LOG:-$FANTABOT_HOME/logs/update.log}
 FAILED=$FANTABOT_HOME/data/update-failed   # commit scartato: non si riprova finché non ne arriva uno nuovo
 LOCK=/tmp/fantabot-update.lock
 
+# Stesso fuso orario del bot: TZ dall'ambiente o dal .env (default Europe/Rome), così gli orari
+# di update.log coincidono con quelli di fantabot.log. Sotto cron TZ di solito non è impostata.
+[ -n "${TZ:-}" ] || TZ=$(sed -n 's/^TZ=//p' "$APP/.env" 2>/dev/null | tail -n 1 | tr -d "\"' \r")
+export TZ="${TZ:-Europe/Rome}"
+
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 alert() {
     log "$*"
