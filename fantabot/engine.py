@@ -119,17 +119,18 @@ class Engine:
         log.warning("Fonte dati: %s (errore n.%d, riprovo tra %ds)", exc, self._failures, delay)
         if self._failures >= 3 and not self._alerted:
             self._alerted = True
-            self._admin(f"Fonte dati non raggiungibile: {exc}. Continuo a riprovare.")
+            self.notify_admin(f"Fonte dati non raggiungibile: {exc}. Continuo a riprovare.")
 
     def _on_success(self) -> None:
         if self._failures:
             log.info("Fonte dati di nuovo raggiungibile")
             if self._alerted:
-                self._admin("Fonte dati di nuovo raggiungibile.")
+                self.notify_admin("Fonte dati di nuovo raggiungibile.")
         self._failures = 0
         self._alerted = False
 
-    def _admin(self, text: str) -> None:
+    def notify_admin(self, text: str) -> None:
+        """Avviso a ADMIN_CHAT_ID, se impostato."""
         if not self.admin_notifier or self.cfg.admin_chat_id is None:
             return
         try:

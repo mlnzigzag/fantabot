@@ -91,7 +91,7 @@ tail -f /home/fantabot/logs/fantabot.log
 Al primo avvio nel log compare:
 
 ```
-... INFO fantabot: FantaBot 0.1.0 avviato: chat [-100...], ciclo ogni 30s
+... INFO fantabot: FantaBot 0.2.0 avviato: chat [-100...], ciclo ogni 30s
 ... INFO fantabot.providers.sofascore: Stagione rilevata automaticamente: 95836
 ... INFO fantabot.engine: Calendario aggiornato (giornata corrente 16, giornate lette [15, 16, 17])
 ```

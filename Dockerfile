@@ -9,6 +9,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+COPY VERSION ./VERSION
 COPY fantabot ./fantabot
 RUN useradd --system --uid 10001 fantabot && mkdir -p /data && chown fantabot:fantabot /data
 USER fantabot

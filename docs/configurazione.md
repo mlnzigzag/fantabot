@@ -45,7 +45,9 @@ Se `getUpdates` restituisce un risultato vuoto, scrivi di nuovo il comando nel g
 | `SOFASCORE_TOURNAMENT_ID` | `23` | Id del torneo su SofaScore. 23 = Serie A. |
 | `SOFASCORE_SEASON_ID` | vuoto | Vuoto = prima stagione dell'elenco, cioè la corrente (26/27 = `95836`). Va impostato solo per forzarne una. |
 | `SOFASCORE_IMPERSONATE` | `chrome` | Profilo browser imitato da `curl_cffi`. `chrome` usa l'ultima versione supportata dalla libreria installata. Si aggiorna con `pip install -U curl_cffi`. |
-| `HTTP_TIMEOUT` | `20` | Secondi per richiesta, sia verso SofaScore sia verso Telegram. |
+| `HTTP_TIMEOUT` | `20` | Secondi per richiesta, verso SofaScore, LiveScore e Telegram. |
+| `FALLBACK_SOURCE` | `livescore` | Fonte di riserva quando SofaScore non risponde. `none` = nessuna riserva. Vedi [fonte-dati.md](fonte-dati.md#fonte-di-riserva-livescore). |
+| `LIVESCORE_COMPETITION` | `italy/serie-a` | Torneo su LiveScore, nel formato `paese/torneo` dell'URL. |
 
 ## Avvisi prima della giornata
 

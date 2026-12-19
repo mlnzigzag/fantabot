@@ -36,6 +36,19 @@ def _sofascore(cfg: Config):
     return SofaScoreProvider(cfg.tournament_id, cfg.season_id, cfg.impersonate, cfg.http_timeout, cfg.player_names)
 
 
+def _provider(cfg: Config, db: DB, source: str = "auto"):
+    """Fonte dati: SofaScore con riserva LiveScore (auto), oppure una sola delle due."""
+    if source == "sofascore" or (source == "auto" and cfg.fallback_source == "none"):
+        return _sofascore(cfg)
+    from .providers.fallback import FallbackProvider
+    from .providers.livescore import LiveScoreProvider
+
+    livescore = LiveScoreProvider(cfg.livescore_competition, cfg.impersonate, cfg.http_timeout, cfg.player_names)
+    if source == "livescore":
+        return FallbackProvider(None, livescore, db, now=time.time, force_secondary=True)
+    return FallbackProvider(_sofascore(cfg), livescore, db, now=time.time)
+
+
 # --------------------------------------------------------------------------- run
 def cmd_run(cfg: Config, args) -> int:
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -43,8 +56,11 @@ def cmd_run(cfg: Config, args) -> int:
     db = DB(cfg.db_path)
     db.sync_chats(cfg.chat_ids, clock.now())
     notifier = TelegramNotifier(cfg.telegram_token, cfg.http_timeout)
-    engine = Engine(cfg, db, _sofascore(cfg), notifier, clock,
+    provider = _provider(cfg, db)
+    engine = Engine(cfg, db, provider, notifier, clock,
                     admin_notifier=notifier, heartbeat_path=cfg.data_dir / "heartbeat")
+    if hasattr(provider, "on_switch"):
+        provider.on_switch = engine.notify_admin
 
     stop = {"flag": False}
 
@@ -72,8 +88,13 @@ def cmd_run(cfg: Config, args) -> int:
 
 # --------------------------------------------------------------------------- check
 def cmd_check(cfg: Config, args) -> int:
-    provider = _sofascore(cfg)
-    print(f"Torneo {cfg.tournament_id}, stagione {provider.season_id}")
+    if args.source == "livescore":
+        provider = _provider(cfg, DB(cfg.db_path), "livescore")
+        print(f"LiveScore {cfg.livescore_competition} (id abbinati a SofaScore tramite il database {cfg.db_path};"
+              " negativi = non abbinati)")
+    else:
+        provider = _sofascore(cfg)
+        print(f"Torneo {cfg.tournament_id}, stagione {provider.season_id}")
     current = provider.current_round()
     print(f"Giornata corrente: {current}\n")
     for rnd in (current, current + 1):
@@ -104,7 +125,7 @@ def cmd_test_telegram(cfg: Config, args) -> int:
 # --------------------------------------------------------------------------- preview
 def cmd_preview(cfg: Config, args) -> int:
     """Stampa il resoconto di fine partita di un evento reale, senza inviarlo."""
-    provider = _sofascore(cfg)
+    provider = _provider(cfg, DB(cfg.db_path), "livescore") if args.source == "livescore" else _sofascore(cfg)
     rnd = args.round or provider.current_round()
     fixtures = {f.id: f for f in provider.round_fixtures(rnd)}
     fx = fixtures.get(args.event_id)
@@ -188,13 +209,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("run", help="avvia il bot (servizio)")
-    sub.add_parser("check", help="verifica la fonte dati e mostra la giornata corrente e la successiva")
+    p = sub.add_parser("check", help="verifica la fonte dati e mostra la giornata corrente e la successiva")
+    p.add_argument("--source", choices=["sofascore", "livescore"], default="sofascore",
+                   help="fonte da interrogare (default sofascore)")
     sub.add_parser("test-telegram", help="invia un messaggio di prova alle chat configurate")
 
     p = sub.add_parser("preview", help="mostra il resoconto di una partita reale senza inviarlo")
     p.add_argument("event_id", type=int)
     p.add_argument("--round", type=int, help="giornata (default: corrente)")
     p.add_argument("--html", action="store_true", help="mostra i tag HTML")
+    p.add_argument("--source", choices=["sofascore", "livescore"], default="sofascore",
+                   help="fonte da interrogare (default sofascore; l'id resta quello SofaScore)")
 
     p = sub.add_parser("record", help="salva una giornata giocata per il replay")
     p.add_argument("round", type=int)

@@ -91,7 +91,9 @@ Un recupero giocato settimane dopo riceve comunque il suo resoconto di fine part
 
 ## Fonte dati e errori
 
-Ogni chiamata alla fonte passa da `Engine._call`:
+La fonte è `FallbackProvider`: SofaScore, con LiveScore come riserva se SofaScore fallisce. Gli id restano quelli SofaScore anche quando i dati arrivano da LiveScore. Dettagli in [fonte-dati.md](fonte-dati.md#fonte-di-riserva-livescore).
+
+Ogni chiamata alla fonte passa da `Engine._call`. Con la riserva attiva, un errore arriva qui solo se falliscono entrambe:
 
 - **errore** (rete, HTTP 403/429/5xx, JSON non valido): il bot si ferma per 1, 2, 4, 8… minuti, fino a un massimo di 30;
 - **dal terzo errore consecutivo**: avviso a `ADMIN_CHAT_ID`, se impostato;
