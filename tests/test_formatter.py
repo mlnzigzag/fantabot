@@ -40,7 +40,7 @@ def test_match_report_options(sample_path):
     fx, inc = _fx_and_inc(sample_path, 2, "16285120")
     text = fmt.match_report(fx, inc, show_substitutions=False, show_staff_cards=True)
     assert "Subentrati" not in text
-    assert "M. Baroni pre-gara (all.)" in text
+    assert "M. Baroni (all.)" in text  # minuto ignoto: niente minuto, niente "pre-gara"
 
 
 def test_no_goals():
@@ -79,3 +79,19 @@ def test_sub_without_replacement():
     text = fmt.match_report(fx, inc)
     assert "D. Bîrligea 82' (uscito per infortunio, senza sostituto)" in text
     assert "?" not in text
+
+
+def test_bench_card_sofascore():
+    # Sassuolo–Parma (16ª): Bernabé, sostituito al 59', ammonito per proteste; SofaScore dà time=-5
+    raw = [
+        {"incidentType": "card", "incidentClass": "yellow", "time": -5, "isHome": False,
+         "player": {"name": "Adrián Bernabé", "shortName": "A. Bernabé"}, "reason": "Argument"},
+        {"incidentType": "card", "incidentClass": "yellow", "time": 29, "isHome": False,
+         "player": {"name": "Patrik Almqvist", "shortName": "P. Almqvist"}},
+    ]
+    inc = parse_incidents(raw)
+    assert [(c.player, c.bench, c.staff) for c in inc] == [("P. Almqvist", False, False), ("A. Bernabé", True, False)]
+    fx = Fixture(16285133, 16, 0, "finished", "Sassuolo", "Parma", 4, 1)
+    text = fmt.match_report(fx, inc)  # SHOW_STAFF_CARDS=false: il giocatore in panchina si vede comunque
+    assert "<i>Parma</i>: P. Almqvist 29', A. Bernabé (dalla panchina)" in text
+    assert "pre-gara" not in text

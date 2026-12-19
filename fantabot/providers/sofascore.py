@@ -56,7 +56,8 @@ def parse_incidents(raw: list[dict[str, Any]], names: str = "short") -> list[Inc
 
     Mappatura verificata su dati reali della Serie A 26/27:
       goal / regular | penalty | ownGoal          (assist in assist1)
-      card / yellow | red | yellowRed             (rescinded=true -> annullato; staff: manager senza player)
+      card / yellow | red | yellowRed             (rescinded=true -> annullato; staff: manager senza player;
+                                                   time=-5: dato a chi è fuori dal campo, minuto ignoto)
       inGamePenalty / missed                      (description: "Off target", "Saved", ...)
       substitution / regular | injury             (playerIn entra, playerOut esce)
     Ignorati: period, injuryTime, varDecision.
@@ -100,6 +101,7 @@ def parse_incidents(raw: list[dict[str, Any]], names: str = "short") -> list[Inc
                     player=player or i.get("playerName"),
                     detail=str(iclass or "yellow"),
                     staff=staff,
+                    bench=not staff and minute < 0,
                 )
             )
         elif itype == "inGamePenalty" and iclass == "missed":

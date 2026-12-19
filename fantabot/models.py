@@ -55,7 +55,14 @@ class Incident:
     assist: str | None = None
     player_out: str | None = None
     staff: bool = False  # cartellino a un membro dello staff (allenatore, ecc.)
+    bench: bool = False  # cartellino a un giocatore che non era in campo (panchina, già sostituito)
+
+    @property
+    def minute_known(self) -> bool:
+        # SofaScore dà time=-5 ai cartellini a chi è fuori dal campo: il minuto non è noto.
+        return self.minute >= 0
 
     @property
     def sort_key(self) -> tuple[int, int]:
-        return (self.minute, self.added or 0)
+        # Minuto ignoto: in fondo alla lista
+        return (self.minute if self.minute_known else 999, self.added or 0)

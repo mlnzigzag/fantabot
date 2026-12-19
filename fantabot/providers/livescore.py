@@ -41,6 +41,7 @@ IT_VAR = 62
 IT_ASSIST = 63
 IT_SUB_OUT = 4
 IT_SUB_IN = 5
+POS_COACH = 10  # PosA dell'allenatore (Gasperini, Abate)
 _GOALS = {IT_GOAL: "regular", IT_PENALTY_GOAL: "penalty", IT_OWN_GOAL: "own"}
 _CARDS = {IT_YELLOW: "yellow", IT_YELLOW_RED: "yellowRed", IT_RED: "red"}
 _IGNORED = {IT_VAR, IT_ASSIST, 1038}
@@ -185,7 +186,9 @@ def parse_incidents(raw: dict[str, Any], lineups: dict[str, Any] | None = None,
 
     Codici IT: 36 gol, 37 rigore, 39 autogol, 63 assist (nel gruppo del gol), 38 rigore sbagliato
     (senza esito), 43 giallo, 44 doppio giallo, 45 rosso, 62 VAR (ignorato).
-    Nm: 1 casa, 2 trasferta. NoP=true: staff (es. allenatore). Minuto: Min + MinEx.
+    Nm: 1 casa, 2 trasferta. Minuto: Min + MinEx.
+    Cartellini: NoP=true = dato a chi non era in campo; PosA=10 = allenatore (staff), altrimenti
+    è un giocatore in panchina o già sostituito.
     """
     out: list[Incident] = []
     score = [0, 0]
@@ -212,9 +215,11 @@ def parse_incidents(raw: dict[str, Any], lineups: dict[str, Any] | None = None,
         for i in group:
             it = i.get("IT")
             if it in _CARDS:
+                off_pitch = bool(i.get("NoP"))
+                staff = i.get("PosA") == POS_COACH or (off_pitch and not i.get("Pnum"))
                 out.append(Incident(
                     kind="card", minute=int(i.get("Min") or 0), added=_added(i), is_home=i.get("Nm") == 1,
-                    player=_person(i, names), detail=_CARDS[it], staff=bool(i.get("NoP")),
+                    player=_person(i, names), detail=_CARDS[it], staff=staff, bench=off_pitch and not staff,
                 ))
             elif it == IT_MISSED_PENALTY:
                 out.append(Incident(

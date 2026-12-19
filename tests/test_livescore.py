@@ -318,3 +318,12 @@ def test_sofascore_season_refresh():
     p._season_id, p._season_fixed = 95836, True                        # SOFASCORE_SEASON_ID impostato
     answers["/unique-tournament/23/season/95836/rounds"] = {"currentRound": {"round": 38}}
     assert p.current_round() == 38 and p.season_id == 95836
+
+
+def test_bench_card_is_not_staff():
+    # Sassuolo–Parma (16ª): Bernabé (PosA 3, maglia 10) ammonito al 72' dopo essere uscito al 59'
+    raw = {"Incs": {"2": [pl(43, 72, 2, "Adrián Bernabé", NoP=True, PosA=3, Pnum=10),
+                          pl(43, 62, 2, "Ignazio Abate", NoP=True, PosA=10)]}}
+    bench, coach = sorted(parse_incidents(raw), key=lambda c: -c.minute)
+    assert (bench.player, bench.minute, bench.bench, bench.staff) == ("Adrián Bernabé", 72, True, False)
+    assert (coach.staff, coach.bench) == (True, False)

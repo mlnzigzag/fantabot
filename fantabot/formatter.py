@@ -58,9 +58,14 @@ def duration_it(minutes: int) -> str:
 
 
 def minute_str(inc: Incident) -> str:
-    if inc.minute < 0:
-        return "pre-gara"
+    if not inc.minute_known:
+        return ""
     return f"{inc.minute}+{inc.added}'" if inc.added else f"{inc.minute}'"
+
+
+def _who_when(i: Incident) -> str:
+    when = minute_str(i)
+    return f"{_e(i.player)} {when}" if when else _e(i.player)
 
 
 def matchup(fx: Fixture) -> str:
@@ -118,9 +123,11 @@ def _goal(i: Incident) -> str:
 
 
 def _card(i: Incident) -> str:
-    text = f"{_e(i.player)} {minute_str(i)}"
+    text = _who_when(i)
     if i.staff:
         text += " (all.)"
+    elif i.bench:
+        text += " (dalla panchina)"
     if i.detail == "yellowRed":
         text += " (doppio giallo)"
     return text

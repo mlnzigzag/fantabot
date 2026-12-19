@@ -45,7 +45,8 @@ Arrivano in ordine **cronologico inverso**: il bot li riordina.
 | `card` / `yellow` | card, ammonito | `rescinded: true` → ignorato |
 | `card` / `red` | card, espulso | |
 | `card` / `yellowRed` | card, espulso "(doppio giallo)" | |
-| `card` senza `player`, con `manager` | card, `staff=True` | es. allenatore, `time: -5` = prima del fischio d'inizio |
+| `card` senza `player`, con `manager` | card, `staff=True` | es. allenatore |
+| `card` con `time: -5` | minuto ignoto; con `player`: `bench=True` | dato a chi è fuori dal campo (panchina, già sostituito). Verificato: Bernabé in Sassuolo–Parma e Abate in Inter–Torino hanno -5 su SofaScore e 72' e 62' su LiveScore |
 | `inGamePenalty` / `missed` | missed_penalty | `description`: "Saved" → parato, "Off target" → fuori |
 | `substitution` / `regular` o `injury` | sub | `playerIn` entra, `playerOut` esce |
 | `period`, `injuryTime`, `varDecision` | ignorati | |
@@ -125,7 +126,7 @@ Raggruppati per tempo (`Incs["1"]`, `Incs["2"]`). Un gol con assist è un gruppo
 | 39 | goal, `own` | `Nm` = squadra che beneficia (Milan–Frosinone, Juventus–Monza) |
 | 63 | assist del gol nello stesso gruppo | |
 | 38 | missed_penalty | senza esito: non dice se parato o fuori (`IR` vale al più `"VAR"`) |
-| 43 | card, `yellow` | `NoP: true` = staff |
+| 43 | card, `yellow` | `NoP: true` = dato a chi non era in campo: `PosA: 10` è l'allenatore (`staff`), altrimenti un giocatore in panchina (`bench`) |
 | 44 | card, `yellowRed` | |
 | 45 | card, `red` | |
 | 62 | ignorato | gol annullato dal VAR (`IR: "no_goal"`) |

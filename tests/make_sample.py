@@ -86,7 +86,7 @@ udinese_frosinone = PERIODS + [
     goal(32, True, p("James Abankwah", "J. Abankwah")),
     goal(10, False, p("Romano Schmid", "R. Schmid"), p("Farès Ghedjemis", "F. Ghedjemis")),
     goal(3, False, p("Farès Ghedjemis", "F. Ghedjemis"), p("Alessio Zerbin", "A. Zerbin")),
-    # cartellino all'allenatore prima del fischio d'inizio
+    # cartellino all'allenatore (time=-5: SofaScore non dà il minuto a chi è fuori dal campo)
     {"incidentType": "card", "incidentClass": "yellow", "time": -5, "isHome": True,
      "playerName": "Kosta Runjaic", "manager": p("Kosta Runjaic", "K. Runjaic"), "rescinded": False},
 ]

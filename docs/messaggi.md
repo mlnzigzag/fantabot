@@ -99,7 +99,7 @@ Juventus – Monza (rinviata)
 | 🟨 Ammoniti | solo i gialli. Chi viene espulso per doppio giallo compare con il primo giallo qui e con l'espulsione sopra. |
 | 🔄 Subentrati | chi entra, minuto, "(per X)" chi esce, ", infortunio" se il cambio è per infortunio. Chi esce senza che entri nessuno (es. infortunio a cambi esauriti): "D. Bîrligea 82' (uscito per infortunio, senza sostituto)". Si disattiva con `SHOW_SUBSTITUTIONS=false`. |
 
-- **Minuti**: `90+3'` per il recupero. I cartellini allo staff dati prima del fischio d'inizio sono indicati come "pre-gara".
+- **Minuti**: `90+3'` per il recupero. I cartellini a chi non era in campo sono segnati "(dalla panchina)", per esempio un giocatore già sostituito che protesta. SofaScore non dà il minuto di questi cartellini e di quelli allo staff: in quel caso il minuto non compare.
 - **Ordine**: in ogni riga gli eventi sono in ordine cronologico, divisi per squadra (prima la squadra di casa).
 - **Cartellini annullati** (`rescinded`): non compaiono.
 - **Cartellini all'allenatore**: compaiono solo con `SHOW_STAFF_CARDS=true`, segnati con "(all.)".
