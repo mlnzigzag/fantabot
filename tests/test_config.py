@@ -39,3 +39,11 @@ def test_invalid_values(cfg, monkeypatch, var, value):
     monkeypatch.setenv(var, value)
     with pytest.raises(ConfigError):
         load_config(None, require_telegram=False)
+
+
+def test_version_from_file():
+    from pathlib import Path
+
+    from fantabot import __version__
+
+    assert __version__ == (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
