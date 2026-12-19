@@ -1,0 +1,88 @@
+# FantaBot
+
+Bot Telegram per gruppi di fantacalcio: segue la giornata di **Serie A** e avvisa il gruppo.
+
+| Quando | Messaggio |
+|---|---|
+| Mattino del giorno della prima partita (07:30) | 📅 la giornata inizia oggi, con la prima partita e l'orario |
+| 2 ore, 1 ora, 35 minuti prima | ⏰ countdown al primo calcio d'inizio |
+| Primo calcio d'inizio | 🟢 giornata iniziata |
+| Fine di ogni partita (+7 minuti) | 🏁 risultato, marcatori con assist, rigori sbagliati, espulsi, ammoniti, subentrati |
+| Fine dell'ultima partita | 🏁 giornata terminata, riepilogo risultati e partite da recuperare |
+
+Orari e intervalli sono configurabili. Esempi completi in [docs/messaggi.md](docs/messaggi.md).
+
+Il bot invia soltanto: non legge messaggi né risponde a comandi. Basta aggiungerlo al gruppo.
+
+## Come funziona, in breve
+
+- **Dati**: API JSON di SofaScore, interrogata con `curl_cffi`, che si presenta come Chrome anche a livello TLS (curl e httpx vengono bloccati con un 403).
+- **Ciclo**: ogni 30 secondi il bot decide cosa fare. Rilegge il calendario ogni 3 ore e controlla le partite solo da 100 minuti dopo il calcio d'inizio fino al fischio finale. In una giornata servono poche decine di richieste.
+- **Stato**: in SQLite. Ogni messaggio è registrato per chat, quindi dopo un riavvio non ci sono doppioni. Gli avvisi a orario scaduti mentre il bot era spento vengono saltati invece che inviati in ritardo.
+- **Multigruppo**: basta elencare più chat id in `TELEGRAM_CHAT_IDS`.
+
+Dettagli in [docs/architettura.md](docs/architettura.md).
+
+## Avvio rapido (sviluppo)
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # compila TELEGRAM_TOKEN e TELEGRAM_CHAT_IDS
+
+python -m pytest                 # test (non serve rete)
+python -m fantabot replay tests/data/round_sample.json   # una giornata simulata in pochi secondi
+python -m fantabot check         # verifica SofaScore: giornata corrente e successiva
+python -m fantabot test-telegram # messaggio di prova nel gruppo
+python -m fantabot run           # avvio
+```
+
+## Comandi
+
+| Comando | Cosa fa |
+|---|---|
+| `run` | avvia il bot (è il comando del servizio) |
+| `check` | interroga SofaScore e mostra le partite della giornata corrente e della successiva |
+| `test-telegram` | invia un messaggio di prova a tutte le chat configurate (e all'admin) |
+| `preview ID [--round N]` | stampa il resoconto di una partita reale senza inviarlo |
+| `record N` | salva la giornata N (partite e incidenti) in `DATA_DIR/replay/` |
+| `replay FILE [--telegram] [--speed X]` | riproduce una giornata salvata con orologio simulato |
+
+Opzione globale: `--env PERCORSO` per usare un file di configurazione diverso da `.env`.
+
+## Documentazione
+
+- [docs/architettura.md](docs/architettura.md): componenti, ciclo, regole di invio, casi limite
+- [docs/configurazione.md](docs/configurazione.md): tutti i parametri, come trovare token e chat id
+- [docs/fonte-dati.md](docs/fonte-dati.md): endpoint SofaScore, mappatura dei campi, come aggiungere un'altra fonte
+- [docs/deploy-alpine.md](docs/deploy-alpine.md): installazione su Alpine con venv e OpenRC, log, backup, aggiornamenti
+- [docs/deploy-docker.md](docs/deploy-docker.md): alternativa con Docker
+- [docs/replay-e-test.md](docs/replay-e-test.md): test automatici e prove con giornate registrate
+- [docs/messaggi.md](docs/messaggi.md): esempi di tutti i messaggi
+- [docs/troubleshooting.md](docs/troubleshooting.md): problemi comuni
+
+## Struttura
+
+```
+fantabot/
+  __main__.py          riga di comando
+  config.py            lettura .env
+  engine.py            logica: aggiornamento, controllo partite, invio messaggi
+  db.py                SQLite
+  formatter.py         testi dei messaggi
+  notifier.py          Telegram / console
+  clock.py             orologio reale e simulato
+  models.py            Fixture, Incident
+  providers/
+    base.py            interfaccia della fonte dati
+    sofascore.py       SofaScore + parsing
+    replay.py          fonte simulata da file registrato
+tests/                 pytest + dati campione
+deploy/openrc/         servizio OpenRC
+deploy/logrotate/      rotazione log
+Dockerfile, docker-compose.yml
+```
+
+## Avvertenza sulla fonte dati
+
+L'API di SofaScore non è pubblica né documentata. Può cambiare senza preavviso o bloccare le richieste. Il bot è costruito per accorgersene: rallenta, ti avvisa (`ADMIN_CHAT_ID`) e la fonte si può sostituire senza toccare il resto (vedi [docs/fonte-dati.md](docs/fonte-dati.md)). L'uso è per un gruppo privato e con poche richieste.

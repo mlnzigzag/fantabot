@@ -1,0 +1,90 @@
+# Configurazione
+
+La configurazione si legge dal file `.env` nella cartella da cui si avvia il bot (`/home/fantabot/app` nel servizio) e dalle variabili d'ambiente. **Le variabili d'ambiente prevalgono sul file.** Si può indicare un altro file con `python -m fantabot --env /percorso/file run`.
+
+Partire da `.env.example`.
+
+## Telegram
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `TELEGRAM_TOKEN` | — (obbligatorio per `run`) | Token del bot da @BotFather. |
+| `TELEGRAM_CHAT_IDS` | — (obbligatorio per `run`) | Id dei gruppi, separati da virgola. Quelli dei gruppi sono negativi, es. `-1001234567890`. |
+| `ADMIN_CHAT_ID` | vuoto | Chat (di solito la tua chat privata con il bot) che riceve gli avvisi di malfunzionamento della fonte dati. Vuoto = nessun avviso. |
+
+### Creare il bot e trovare i chat id
+
+1. Su Telegram, scrivi a **@BotFather** → `/newbot` → scegli nome e username → copia il token in `TELEGRAM_TOKEN`.
+2. Aggiungi il bot al gruppo di fantacalcio. Non servono permessi da amministratore.
+3. Nel gruppo, scrivi un comando rivolto al bot, ad esempio `/start@NomeDelTuoBot`. Con la privacy mode attiva, che è il default, il bot vede solo i comandi a lui diretti.
+4. Dal VPS:
+   ```sh
+   read -s TOKEN    # incolla il token
+   curl -s "https://api.telegram.org/bot$TOKEN/getUpdates" | jq '.result[].message.chat | {id, title, type}'
+   ```
+   L'`id` con `type: "supergroup"` o `"group"` va in `TELEGRAM_CHAT_IDS`.
+5. Per `ADMIN_CHAT_ID`: scrivi `/start` al bot in privato, rilancia `getUpdates` e prendi l'`id` con `type: "private"`.
+6. Verifica: `python -m fantabot test-telegram`.
+
+Se `getUpdates` restituisce un risultato vuoto, scrivi di nuovo il comando nel gruppo e riprova: gli update restano disponibili solo per 24 ore.
+
+## Generale
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `TZ` | `Europe/Rome` | Fuso orario per gli orari dei messaggi e per `MORNING_TIME`. Richiede `tzdata`, già incluso nei requisiti. |
+| `DATA_DIR` | `data` | Cartella per database, heartbeat e giornate registrate. In produzione: `/home/fantabot/data`. |
+| `DB_PATH` | `DATA_DIR/fantabot.sqlite3` | Percorso del database SQLite. |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
+| `TICK_SECONDS` | `30` | Ogni quanti secondi il bot fa un ciclo (minimo 5). Non influisce sul numero di richieste a SofaScore. |
+
+## Fonte dati
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `SOFASCORE_TOURNAMENT_ID` | `23` | Id del torneo su SofaScore. 23 = Serie A. |
+| `SOFASCORE_SEASON_ID` | vuoto | Vuoto = prima stagione dell'elenco, cioè la corrente (26/27 = `95836`). Va impostato solo per forzarne una. |
+| `SOFASCORE_IMPERSONATE` | `chrome` | Profilo browser imitato da `curl_cffi`. `chrome` usa l'ultima versione supportata dalla libreria installata. Si aggiorna con `pip install -U curl_cffi`. |
+| `HTTP_TIMEOUT` | `20` | Secondi per richiesta, sia verso SofaScore sia verso Telegram. |
+
+## Avvisi prima della giornata
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `MORNING_TIME` | `07:30` | Ora del messaggio del mattino, nel giorno della prima partita. |
+| `PRE_KICKOFF_OFFSETS` | `120,60,35` | Minuti prima del primo calcio d'inizio. Ordine indifferente, duplicati ignorati. Vuoto = nessun countdown. |
+| `NOTIFY_GRACE_MIN` | `15` | Un avviso a orario scaduto da più di questi minuti viene saltato. Vale per mattino, countdown e inizio giornata. |
+
+Un countdown che cadrebbe prima di `MORNING_TIME` non viene inviato.
+
+## Fine partita e controllo
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `FT_PUBLISH_DELAY` | `7` | Minuti di attesa dopo il fischio finale. Nei primi minuti SofaScore corregge spesso marcatori e assist. |
+| `POLL_INTERVAL` | `2` | Minuti tra un controllo e l'altro delle partite in corso. |
+| `POLL_START_AFTER` | `100` | Minuti dopo il calcio d'inizio da cui iniziare i controlli. Una partita dura circa 110–115 minuti. |
+| `REFRESH_INTERVAL` | `180` | Minuti tra un aggiornamento del calendario e l'altro (minimo 5). |
+| `RECOVERY_DAYS` | `4` | Partite fissate oltre questi giorni dal primo calcio d'inizio della giornata sono trattate come recuperi: non bloccano la fine giornata. |
+
+Il resoconto arriva quindi tra `FT_PUBLISH_DELAY` e `FT_PUBLISH_DELAY + POLL_INTERVAL` minuti dopo il fischio finale.
+
+**Richieste a SofaScore**, ordine di grandezza per un giorno con 4 fasce orarie: 8 per gli aggiornamenti del calendario, 4–6 controlli per fascia e 1 richiesta di incidenti per partita. In tutto 30–40 richieste al giorno.
+
+## Contenuto dei messaggi
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `SHOW_SUBSTITUTIONS` | `true` | Mostra la sezione Subentrati. |
+| `SHOW_STAFF_CARDS` | `false` | Mostra i cartellini ad allenatori e staff, segnati con "(all.)". |
+| `PLAYER_NAMES` | `short` | `short` → "N. Zaniolo", `full` → "Nicolò Zaniolo". |
+
+## Modifiche a caldo
+
+Il bot legge la configurazione solo all'avvio. Dopo una modifica al `.env`:
+
+```sh
+rc-service fantabot restart
+```
+
+Il riavvio è sicuro: nessun messaggio viene ripetuto.

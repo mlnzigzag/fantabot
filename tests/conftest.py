@@ -1,0 +1,30 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+SAMPLE = ROOT / "tests" / "data" / "round_sample.json"
+
+_ENV_KEYS = [
+    "TELEGRAM_TOKEN", "TELEGRAM_CHAT_IDS", "ADMIN_CHAT_ID", "MORNING_TIME", "PRE_KICKOFF_OFFSETS",
+    "NOTIFY_GRACE_MIN", "FT_PUBLISH_DELAY", "POLL_INTERVAL", "POLL_START_AFTER", "REFRESH_INTERVAL",
+    "RECOVERY_DAYS", "SHOW_SUBSTITUTIONS", "SHOW_STAFF_CARDS", "PLAYER_NAMES", "SOFASCORE_SEASON_ID",
+]
+
+
+@pytest.fixture
+def cfg(monkeypatch):
+    for k in _ENV_KEYS:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("TZ", "Europe/Rome")
+    from fantabot.config import load_config
+
+    return load_config(env_file=None, require_telegram=False)
+
+
+@pytest.fixture
+def sample_path():
+    return SAMPLE

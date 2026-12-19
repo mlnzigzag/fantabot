@@ -1,0 +1,41 @@
+#!/sbin/openrc-run
+# FantaBot — servizio OpenRC per Alpine Linux.
+# Installazione: vedi docs/deploy-alpine.md
+#
+#   cp deploy/openrc/fantabot /etc/init.d/fantabot
+#   chmod +x /etc/init.d/fantabot
+#   rc-update add fantabot default
+#   rc-service fantabot start
+
+name="fantabot"
+description="FantaBot - notifiche Telegram sulla giornata di Serie A"
+
+: ${FANTABOT_HOME:=/home/fantabot}
+: ${FANTABOT_USER:=fantabot}
+
+command="${FANTABOT_HOME}/.venv/bin/python"
+command_args="-m fantabot run"
+command_user="${FANTABOT_USER}:${FANTABOT_USER}"
+directory="${FANTABOT_HOME}/app"
+
+# supervise-daemon riavvia il processo se termina in modo anomalo
+supervisor="supervise-daemon"
+respawn_delay=10
+respawn_max=0
+supervise_daemon_args="--env PYTHONUNBUFFERED=1"
+
+output_log="${FANTABOT_HOME}/logs/fantabot.log"
+error_log="${FANTABOT_HOME}/logs/fantabot.log"
+
+depend() {
+    need net
+    after firewall
+}
+
+start_pre() {
+    checkpath --directory --owner "${command_user}" --mode 0750 "${FANTABOT_HOME}/logs"
+    if [ ! -f "${directory}/.env" ]; then
+        eerror "Manca ${directory}/.env (copia .env.example e compilalo)"
+        return 1
+    fi
+}

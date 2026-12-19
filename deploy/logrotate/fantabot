@@ -1,0 +1,10 @@
+# /etc/logrotate.d/fantabot
+/home/fantabot/logs/*.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

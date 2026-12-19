@@ -1,0 +1,231 @@
+"""Riga di comando: python -m fantabot <comando>. Vedi README.md."""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import signal
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import __version__
+from . import formatter as fmt
+from .clock import RealClock, SimClock
+from .config import Config, ConfigError, load_config
+from .db import DB
+from .engine import Engine
+from .models import FINISHED, UNPLAYED
+from .notifier import ConsoleNotifier, NotifyError, TelegramNotifier
+
+log = logging.getLogger("fantabot")
+
+
+def _setup_logging(level: str) -> None:
+    logging.basicConfig(
+        level=getattr(logging, level, logging.INFO),
+        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+
+def _sofascore(cfg: Config):
+    from .providers.sofascore import SofaScoreProvider
+
+    return SofaScoreProvider(cfg.tournament_id, cfg.season_id, cfg.impersonate, cfg.http_timeout, cfg.player_names)
+
+
+# --------------------------------------------------------------------------- run
+def cmd_run(cfg: Config, args) -> int:
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    clock = RealClock()
+    db = DB(cfg.db_path)
+    db.sync_chats(cfg.chat_ids, clock.now())
+    notifier = TelegramNotifier(cfg.telegram_token, cfg.http_timeout)
+    engine = Engine(cfg, db, _sofascore(cfg), notifier, clock,
+                    admin_notifier=notifier, heartbeat_path=cfg.data_dir / "heartbeat")
+
+    stop = {"flag": False}
+
+    def _stop(signum, _frame):
+        log.info("Segnale %s ricevuto, chiusura in corso", signum)
+        stop["flag"] = True
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    log.info("FantaBot %s avviato: chat %s, ciclo ogni %ss", __version__, list(cfg.chat_ids), cfg.tick_seconds)
+    while not stop["flag"]:
+        try:
+            engine.tick()
+        except Exception:  # un errore imprevisto non deve fermare il bot
+            log.exception("Errore imprevisto nel ciclo")
+        for _ in range(cfg.tick_seconds):
+            if stop["flag"]:
+                break
+            time.sleep(1)
+    db.close()
+    log.info("FantaBot fermato")
+    return 0
+
+
+# --------------------------------------------------------------------------- check
+def cmd_check(cfg: Config, args) -> int:
+    provider = _sofascore(cfg)
+    print(f"Torneo {cfg.tournament_id}, stagione {provider.season_id}")
+    current = provider.current_round()
+    print(f"Giornata corrente: {current}\n")
+    for rnd in (current, current + 1):
+        print(f"── {fmt.round_label(rnd)}")
+        for f in provider.round_fixtures(rnd):
+            when = fmt.when_it(f.start_ts, cfg.tz)
+            score = f" {f.home_score}-{f.away_score}" if f.home_score is not None else ""
+            print(f"  {f.id:>9}  {when}  {f.status:<11} {f.home} – {f.away}{score}")
+        print()
+    return 0
+
+
+# --------------------------------------------------------------------------- test-telegram
+def cmd_test_telegram(cfg: Config, args) -> int:
+    notifier = TelegramNotifier(cfg.telegram_token, cfg.http_timeout)
+    ok = True
+    targets = list(cfg.chat_ids) + ([cfg.admin_chat_id] if cfg.admin_chat_id else [])
+    for chat in targets:
+        try:
+            notifier.send(chat, "✅ <b>FantaBot</b> collegato correttamente a questa chat.")
+            print(f"chat {chat}: OK")
+        except NotifyError as exc:
+            ok = False
+            print(f"chat {chat}: ERRORE {exc}")
+    return 0 if ok else 1
+
+
+# --------------------------------------------------------------------------- preview
+def cmd_preview(cfg: Config, args) -> int:
+    """Stampa il resoconto di fine partita di un evento reale, senza inviarlo."""
+    provider = _sofascore(cfg)
+    rnd = args.round or provider.current_round()
+    fixtures = {f.id: f for f in provider.round_fixtures(rnd)}
+    fx = fixtures.get(args.event_id)
+    if fx is None:
+        print(f"Evento {args.event_id} non trovato nella {fmt.round_label(rnd)} (usa --round)")
+        return 1
+    text = fmt.match_report(fx, provider.incidents(fx.id), cfg.show_substitutions, cfg.show_staff_cards)
+    print(text if args.html else fmt.to_plain(text))
+    return 0
+
+
+# --------------------------------------------------------------------------- record
+def cmd_record(cfg: Config, args) -> int:
+    """Salva una giornata (partite + incidenti) in un file JSON per la modalità replay."""
+    provider = _sofascore(cfg)
+    events = provider.raw_round_events(args.round)
+    if not events:
+        print(f"Nessuna partita per la {fmt.round_label(args.round)}")
+        return 1
+    incidents = {}
+    for e in events:
+        if (e.get("status") or {}).get("type") == FINISHED:
+            incidents[str(e["id"])] = provider.raw_incidents(e["id"])
+            time.sleep(args.pause)
+    out = Path(args.out or cfg.data_dir / "replay" / f"serie_a_{provider.season_id}_g{args.round}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"round": args.round, "season": provider.season_id,
+                               "events": events, "incidents": incidents}, ensure_ascii=False), encoding="utf-8")
+    print(f"Salvato {out} ({len(events)} partite, {len(incidents)} con incidenti)")
+    return 0
+
+
+# --------------------------------------------------------------------------- replay
+def run_replay(cfg: Config, path: str | Path, notifier=None, step: int = 60, speed: float = 0.0,
+               chat_ids: list[int] | None = None):
+    """Riproduce una giornata registrata con orologio simulato. Restituisce (db, notifier)."""
+    from .providers.replay import MATCH_MINUTES, ReplayProvider
+
+    probe = ReplayProvider(path, SimClock(0), cfg.player_names)
+    starts = [f.start_ts for f in probe.fixtures_final() if f.status not in UNPLAYED]
+    if not starts:
+        raise SystemExit("Il file non contiene partite giocabili")
+    first_day = datetime.fromtimestamp(min(starts), cfg.tz).date()
+    start = int(datetime.combine(first_day, datetime.min.time(), tzinfo=cfg.tz).timestamp())
+    end = max(starts) + (MATCH_MINUTES + cfg.ft_publish_delay + cfg.poll_interval + 30) * 60
+
+    clock = SimClock(start)
+    provider = ReplayProvider(path, clock, cfg.player_names)
+    notifier = notifier or ConsoleNotifier(clock, cfg.tz)
+    db = DB(":memory:")
+    db.sync_chats(chat_ids or list(cfg.chat_ids) or [0], clock.now())
+    engine = Engine(cfg, db, provider, notifier, clock)
+
+    while clock.now() <= end:
+        engine.tick()
+        clock.advance(step)
+        if speed > 0:
+            time.sleep(step / speed)
+    return db, notifier
+
+
+def cmd_replay(cfg: Config, args) -> int:
+    notifier = None
+    if args.telegram:
+        if not cfg.telegram_token or not cfg.chat_ids:
+            print("Per --telegram servono TELEGRAM_TOKEN e TELEGRAM_CHAT_IDS")
+            return 1
+        notifier = TelegramNotifier(cfg.telegram_token, cfg.http_timeout)
+    db, _ = run_replay(cfg, args.file, notifier, step=args.step, speed=args.speed)
+    sent = [r for r in db.notifications() if r["status"] == "sent"]
+    skipped = [r for r in db.notifications() if r["status"] == "skipped"]
+    print(f"Replay terminato: {len(sent)} messaggi inviati, {len(skipped)} saltati")
+    return 0
+
+
+# --------------------------------------------------------------------------- main
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="fantabot", description="Bot Telegram per la giornata di Serie A")
+    parser.add_argument("--env", default=".env", help="file di configurazione (default: .env)")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("run", help="avvia il bot (servizio)")
+    sub.add_parser("check", help="verifica la fonte dati e mostra la giornata corrente e la successiva")
+    sub.add_parser("test-telegram", help="invia un messaggio di prova alle chat configurate")
+
+    p = sub.add_parser("preview", help="mostra il resoconto di una partita reale senza inviarlo")
+    p.add_argument("event_id", type=int)
+    p.add_argument("--round", type=int, help="giornata (default: corrente)")
+    p.add_argument("--html", action="store_true", help="mostra i tag HTML")
+
+    p = sub.add_parser("record", help="salva una giornata giocata per il replay")
+    p.add_argument("round", type=int)
+    p.add_argument("--out", help="file di destinazione")
+    p.add_argument("--pause", type=float, default=1.0, help="secondi tra le richieste (default 1)")
+
+    p = sub.add_parser("replay", help="riproduce una giornata registrata con orologio simulato")
+    p.add_argument("file")
+    p.add_argument("--step", type=int, default=60, help="secondi simulati per ciclo (default 60)")
+    p.add_argument("--speed", type=float, default=0.0, help="fattore di velocità; 0 = il più veloce possibile")
+    p.add_argument("--telegram", action="store_true", help="invia davvero i messaggi su Telegram")
+
+    args = parser.parse_args(argv)
+    needs_telegram = args.command in {"run", "test-telegram"}
+    try:
+        cfg = load_config(args.env, require_telegram=needs_telegram)
+    except ConfigError as exc:
+        print(f"Errore di configurazione: {exc}", file=sys.stderr)
+        return 2
+    _setup_logging(cfg.log_level if args.command == "run" else "WARNING")
+
+    handlers = {
+        "run": cmd_run,
+        "check": cmd_check,
+        "test-telegram": cmd_test_telegram,
+        "preview": cmd_preview,
+        "record": cmd_record,
+        "replay": cmd_replay,
+    }
+    return handlers[args.command](cfg, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
