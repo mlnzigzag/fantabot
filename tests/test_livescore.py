@@ -245,3 +245,12 @@ def test_both_down_raises(setup):
     sofa.fail = live.fail = True
     with pytest.raises(ProviderError):
         prov.current_round()
+
+
+def test_secondary_only_without_primary(setup):
+    """check/preview --source livescore: nessuna fonte principale."""
+    db, now, sofa, live, prov, alerts = setup
+    only = FallbackProvider(None, live, db, now=lambda: now["t"], force_secondary=True)
+    assert only.current_round() == 16
+    assert {f.id for f in only.round_fixtures(16)} == {16285125, -1785499}
+    assert only.incidents(16285125) == [GOAL]

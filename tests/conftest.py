@@ -8,6 +8,12 @@ sys.path.insert(0, str(ROOT))
 
 SAMPLE = ROOT / "tests" / "data" / "round_sample.json"
 
+# Il campione è generato (tests/data è escluso da git): lo crea al primo avvio dei test.
+if not SAMPLE.exists():
+    import runpy
+
+    runpy.run_path(str(ROOT / "tests" / "make_sample.py"))
+
 _ENV_KEYS = [
     "TELEGRAM_TOKEN", "TELEGRAM_CHAT_IDS", "ADMIN_CHAT_ID", "MORNING_TIME", "PRE_KICKOFF_OFFSETS",
     "NOTIFY_GRACE_MIN", "FT_PUBLISH_DELAY", "POLL_INTERVAL", "POLL_START_AFTER", "REFRESH_INTERVAL",

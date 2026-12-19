@@ -136,7 +136,7 @@ class FallbackProvider:
 
     # ------------------------------------------------------------------ Provider
     def current_round(self) -> int:
-        return self._run(self.primary.current_round, self.secondary.current_round)
+        return self._run(lambda: self.primary.current_round(), self.secondary.current_round)
 
     def round_fixtures(self, rnd: int) -> list[Fixture]:
         def primary() -> list[Fixture]:
