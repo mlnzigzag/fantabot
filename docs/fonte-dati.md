@@ -68,11 +68,81 @@ python -m fantabot record 15             # salva la giornata per il replay
 
 ## Se SofaScore cambia o blocca
 
-Sintomi: nei log compaiono `HTTP 403`, `HTTP 429` o `risposta /rounds senza currentRound`, e dal terzo errore arriva l'avviso all'admin.
+Sintomi: nei log compaiono `HTTP 403`, `HTTP 429` o `risposta /rounds senza currentRound`. Con la riserva attiva (`FALLBACK_SOURCE=livescore`, default) il bot passa da solo a LiveScore e avvisa l'admin (vedi sotto). Senza riserva, dal terzo errore arriva l'avviso "Fonte dati non raggiungibile".
 
 1. `pip install -U curl_cffi`: le nuove versioni seguono le impronte delle ultime versioni di Chrome.
 2. Prova altri profili: `SOFASCORE_IMPERSONATE=chrome131`, `safari`, `edge` (elenco nella documentazione di curl_cffi).
 3. Se il formato JSON è cambiato, aggiorna `parse_event` e `parse_incidents` e salva un nuovo campione con `record` per i test.
+
+# Fonte di riserva: LiveScore
+
+Se una chiamata a SofaScore fallisce, la stessa richiesta va a LiveScore (`providers/fallback.py`). SofaScore resta in pausa per 1, 2, 4… minuti (al massimo 30) e poi viene riprovato. Dal secondo errore consecutivo il passaggio viene segnalato a `ADMIN_CHAT_ID`, e così il ritorno:
+
+- `⚠️ FantaBot — SofaScore non risponde (HTTP 403 su ...). Uso LiveScore.`
+- `⚠️ FantaBot — SofaScore di nuovo raggiungibile, torno a usarlo.`
+
+L'avviso "Fonte dati non raggiungibile" arriva solo se falliscono entrambe.
+
+Base URL: `https://prod-public-api.livescore.com/v1/api/app`. Non serve imitare un browser: risponde anche a curl.
+
+| Endpoint | Uso |
+|---|---|
+| `/stage/soccer/italy/serie-a/0?MD=1` | Tutte le 380 partite della stagione, con giornata (`ErnInf`), orario, stato e risultato. Una richiesta, tenuta in cache 60 secondi. |
+| `/incidents/soccer/{Eid}?locale=en` | Gol, assist, rigori, cartellini. |
+| `/lineups/soccer/{Eid}?locale=en` | Cambi (sezione `Subs`): negli incidenti non ci sono. Se non risponde, il resoconto esce senza cambi. |
+
+L'ultimo numero di `/stage/...` è lo scarto dall'UTC: con `0` il campo `Esd` (`AAAAMMGGhhmmss`) è in UTC.
+
+### Abbinamento con SofaScore
+
+Gli id LiveScore sono diversi da quelli SofaScore, e le chiavi dei messaggi (`fx{id}:ft`) dipendono dall'id. Ogni partita LiveScore viene quindi abbinata a quella già nel database tramite la coppia **casa–trasferta**, che in un campionato è unica per stagione, e ne prende id, giornata e nomi. Così un passaggio di fonte a giornata in corso non produce doppioni.
+
+I nomi si confrontano senza sigle e anni (`AS Roma` = `Roma`, `AC Milan` = `Milan`, `Como 1907` = `Como`: `team_key` in `providers/livescore.py`).
+
+Una partita mai letta da SofaScore riceve l'id LiveScore **negativo**. Quando SofaScore torna e la restituisce, la versione provvisoria viene rimossa.
+
+### Partite
+
+| Campo LiveScore | `Fixture` | Note |
+|---|---|---|
+| `Eid` | `id` | sostituito dall'id SofaScore se abbinata |
+| `ErnInf` | `round` | a volte vale `"Regular Season"`: la giornata si deduce da quella in cui mancano entrambe le squadre |
+| `Esd` | `start_ts` | |
+| `Eps` / `Esid` | `status` | `NS`/1 → notstarted, `FT`/6 → finished, `Postp.` → postponed, `Canc.` → canceled, minuto o `HT` → inprogress |
+| `T1[0].Nm`, `T2[0].Nm` | `home`, `away` | |
+| `Tr1`, `Tr2` | `home_score`, `away_score` | |
+
+La **giornata corrente** non è nella risposta: è la prima giornata la cui data mediana non è passata da più di 36 ore.
+
+### Incidenti
+
+Raggruppati per tempo (`Incs["1"]`, `Incs["2"]`). Un gol con assist è un gruppo con un `Incs` interno. `Nm`: 1 casa, 2 trasferta. Minuto: `Min` più `MinEx`.
+
+| `IT` | `Incident` | Note |
+|---|---|---|
+| 36 | goal, `regular` | |
+| 37 | goal, `penalty` | |
+| 39 | goal, `own` | **da verificare** |
+| 63 | assist del gol nello stesso gruppo | |
+| 38 | missed_penalty | **da verificare** |
+| 43 | card, `yellow` | `NoP: true` = staff |
+| 44 | card, `yellowRed` | |
+| 45 | card, `red` | |
+| 62 | ignorato | gol annullato dal VAR (`IR: "no_goal"`) |
+| `Subs`: 5 / 4 | sub | 5 entra, 4 esce, collegati da `IDo` |
+
+La squadra di un gol si ricava dalla variazione del punteggio `Sc`, quindi anche gli autogol finiscono sotto la squadra che ne beneficia. I codici non riconosciuti finiscono nel log (`incidente con codice IT ... ignorato`).
+
+Differenze verificate con SofaScore il 19/12/2026 (Frosinone–Lazio, Inter–Torino): stessi marcatori, minuti, cartellini e cambi. LiveScore però a volte **non riporta l'assist** (Inter–Torino: Adams 8' e Barella 14') e non distingue i cambi per infortunio.
+
+### Provare a mano
+
+```sh
+python -m fantabot check --source livescore            # id abbinati a quelli SofaScore del database
+python -m fantabot preview 16285129 --round 16 --source livescore
+```
+
+Gli id di `check --source livescore` devono coincidere con quelli di `check`. Un id negativo indica una partita non abbinata: di solito un nome di squadra da aggiungere a `TEAM_DISPLAY` in `providers/livescore.py`.
 
 ## Aggiungere un'altra fonte
 
@@ -85,8 +155,4 @@ class MiaFonte:
     def incidents(self, event_id: int) -> list[Incident]: ...
 ```
 
-Errori di rete e blocchi devono sollevare `ProviderError` o `ProviderBlocked`: l'engine gestisce da sé backoff e avvisi. Poi va collegata in `__main__.py::_sofascore`, ad esempio con una variabile `PROVIDER=livescore`.
-
-Gli `id` delle partite devono restare stabili nel tempo, perché le chiavi dei messaggi (`fx{id}:ft`) dipendono da loro. Cambiare fonte a giornata in corso può quindi causare un resoconto doppio.
-
-**LiveScore** è un candidato naturale: `prod-public-api.livescore.com` ha risposto `200` dal server senza Cloudflare. Restano da individuare gli endpoint per il calendario della giornata e gli incidenti della singola partita.
+Errori di rete e blocchi devono sollevare `ProviderError` o `ProviderBlocked`. Per usarla come riserva serve anche `find_event_id(home, away)`, come in `LiveScoreProvider`, e va collegata in `__main__.py::_provider`.

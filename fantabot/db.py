@@ -131,6 +131,13 @@ class DB:
             )
             return transition
 
+    def all_fixtures(self) -> list[Fixture]:
+        return [self._row_to_fixture(r) for r in self.conn.execute("SELECT * FROM fixtures ORDER BY start_ts, id")]
+
+    def delete_fixture(self, fixture_id: int) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM fixtures WHERE id = ?", (fixture_id,))
+
     def fixtures_by_round(self, rnd: int) -> list[Fixture]:
         rows = self.conn.execute("SELECT * FROM fixtures WHERE round = ? ORDER BY start_ts, id", (rnd,))
         return [self._row_to_fixture(r) for r in rows]

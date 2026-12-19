@@ -16,7 +16,7 @@ Il bot invia soltanto: non legge messaggi né risponde a comandi. Basta aggiunge
 
 ## Come funziona, in breve
 
-- **Dati**: API JSON di SofaScore, interrogata con `curl_cffi`, che si presenta come Chrome anche a livello TLS (curl e httpx vengono bloccati con un 403).
+- **Dati**: API JSON di SofaScore, interrogata con `curl_cffi`, che si presenta come Chrome anche a livello TLS (curl e httpx vengono bloccati con un 403). Se SofaScore non risponde, il bot passa da solo a **LiveScore** e torna a SofaScore appena possibile, senza messaggi doppi.
 - **Ciclo**: ogni 30 secondi il bot decide cosa fare. Rilegge il calendario ogni 3 ore e controlla le partite solo da 100 minuti dopo il calcio d'inizio fino al fischio finale. In una giornata servono poche decine di richieste.
 - **Stato**: in SQLite. Ogni messaggio è registrato per chat, quindi dopo un riavvio non ci sono doppioni. Gli avvisi a orario scaduti mentre il bot era spento vengono saltati invece che inviati in ritardo.
 - **Multigruppo**: basta elencare più chat id in `TELEGRAM_CHAT_IDS`.
@@ -42,9 +42,9 @@ python -m fantabot run           # avvio
 | Comando | Cosa fa |
 |---|---|
 | `run` | avvia il bot (è il comando del servizio) |
-| `check` | interroga SofaScore e mostra le partite della giornata corrente e della successiva |
+| `check [--source livescore]` | interroga la fonte e mostra le partite della giornata corrente e della successiva |
 | `test-telegram` | invia un messaggio di prova a tutte le chat configurate (e all'admin) |
-| `preview ID [--round N]` | stampa il resoconto di una partita reale senza inviarlo |
+| `preview ID [--round N] [--source livescore]` | stampa il resoconto di una partita reale senza inviarlo |
 | `record N` | salva la giornata N (partite e incidenti) in `DATA_DIR/replay/` |
 | `replay FILE [--telegram] [--speed X]` | riproduce una giornata salvata con orologio simulato |
 
@@ -76,6 +76,8 @@ fantabot/
   providers/
     base.py            interfaccia della fonte dati
     sofascore.py       SofaScore + parsing
+    livescore.py       LiveScore + parsing (riserva)
+    fallback.py        passaggio automatico alla riserva, abbinamento degli id
     replay.py          fonte simulata da file registrato
 tests/                 pytest + dati campione
 deploy/openrc/         servizio OpenRC
@@ -85,4 +87,4 @@ Dockerfile, docker-compose.yml
 
 ## Avvertenza sulla fonte dati
 
-L'API di SofaScore non è pubblica né documentata. Può cambiare senza preavviso o bloccare le richieste. Il bot è costruito per accorgersene: rallenta, ti avvisa (`ADMIN_CHAT_ID`) e la fonte si può sostituire senza toccare il resto (vedi [docs/fonte-dati.md](docs/fonte-dati.md)). L'uso è per un gruppo privato e con poche richieste.
+L'API di SofaScore non è pubblica né documentata. Può cambiare senza preavviso o bloccare le richieste. Il bot è costruito per accorgersene: passa a LiveScore, ti avvisa (`ADMIN_CHAT_ID`) e la fonte si può sostituire senza toccare il resto (vedi [docs/fonte-dati.md](docs/fonte-dati.md)). L'uso è per un gruppo privato e con poche richieste.

@@ -85,6 +85,9 @@ class Config:
     season_id: int | None
     impersonate: str
     http_timeout: int
+    # Fonte di riserva
+    fallback_source: str  # "livescore" oppure "none"
+    livescore_competition: str
     # Notifiche pre-giornata
     morning_time: time
     pre_kickoff_offsets: tuple[int, ...]
@@ -140,6 +143,10 @@ def load_config(env_file: str | None = ".env", require_telegram: bool = True) ->
 
     data_dir = Path(_get("DATA_DIR", "data"))
 
+    fallback = (_get("FALLBACK_SOURCE", "livescore") or "livescore").lower()
+    if fallback not in {"livescore", "none"}:
+        raise ConfigError(f"FALLBACK_SOURCE deve essere 'livescore' o 'none', trovato {fallback!r}")
+
     return Config(
         telegram_token=token,
         chat_ids=chat_ids,
@@ -153,6 +160,8 @@ def load_config(env_file: str | None = ".env", require_telegram: bool = True) ->
         season_id=_optional_int("SOFASCORE_SEASON_ID"),
         impersonate=_get("SOFASCORE_IMPERSONATE", "chrome") or "chrome",
         http_timeout=_int("HTTP_TIMEOUT", 20),
+        fallback_source=fallback,
+        livescore_competition=_get("LIVESCORE_COMPETITION", "italy/serie-a") or "italy/serie-a",
         morning_time=_time("MORNING_TIME", "07:30"),
         pre_kickoff_offsets=offsets,
         notify_grace_min=_int("NOTIFY_GRACE_MIN", 15),
