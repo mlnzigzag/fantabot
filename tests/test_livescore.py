@@ -108,6 +108,21 @@ def test_cards_staff_and_added_time():
     ]
 
 
+def test_own_goal_real():
+    # Milan–Frosinone 5–1 (12ª): autogol di Calvani (Frosinone), Nm=1 e Sc=[1,0] -> sotto il Milan
+    raw = {"Incs": {"1": [pl(39, 4, 1, "G. Calvani", Sc=[1, 0]), pl(36, 25, 2, "P. Masini", Sc=[1, 1])]}}
+    own, other = parse_incidents(raw)
+    assert (own.detail, own.is_home, own.player) == ("own", True, "G. Calvani")
+    assert (other.detail, other.is_home) == ("regular", False)
+
+
+def test_missed_penalty_without_outcome():
+    # Lecce–Atalanta (13ª): IR="VAR" non è l'esito del rigore, e il punteggio Sc non cambia
+    raw = {"Incs": {"2": [pl(38, 78, 2, "F. Kessie", IR="VAR", Sc=[1, 2])]}}
+    missed = parse_incidents(raw)
+    assert [(m.kind, m.player, m.detail, m.is_home) for m in missed] == [("missed_penalty", "F. Kessie", "", False)]
+
+
 def test_own_goal_assigned_by_score():
     # Autogol di un giocatore di casa (Nm=1): il punteggio dice che beneficia la squadra ospite.
     raw = {"Incs": {"1": [pl(36, 10, 1, "A", Sc=[1, 0]), pl(39, 20, 1, "B", Sc=[1, 1])]}}

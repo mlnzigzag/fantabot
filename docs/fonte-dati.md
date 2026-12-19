@@ -54,7 +54,7 @@ Arrivano in ordine **cronologico inverso**: il bot li riordina.
 
 Questa mappatura è stata verificata il 19/12/2026 sugli incidenti reali delle giornate 13–15 della Serie A 26/27.
 
-**Da verificare alla prima occasione**: negli autogol, `isHome` dovrebbe indicare la squadra che **beneficia** del gol, coerente con `homeScore`/`awayScore` dell'incidente. Se in un resoconto reale un autogol compare sotto la squadra sbagliata, va invertito `is_home` per `ownGoal` in `providers/sofascore.py::parse_incidents`.
+Negli autogol `isHome` indica la squadra che **beneficia** del gol (verificato su Milan–Frosinone, 12ª giornata: autogol di Calvani con `isHome: true`).
 
 ## Provare a mano
 
@@ -122,9 +122,9 @@ Raggruppati per tempo (`Incs["1"]`, `Incs["2"]`). Un gol con assist è un gruppo
 |---|---|---|
 | 36 | goal, `regular` | |
 | 37 | goal, `penalty` | |
-| 39 | goal, `own` | **da verificare** |
+| 39 | goal, `own` | `Nm` = squadra che beneficia (Milan–Frosinone, Juventus–Monza) |
 | 63 | assist del gol nello stesso gruppo | |
-| 38 | missed_penalty | **da verificare** |
+| 38 | missed_penalty | senza esito: non dice se parato o fuori (`IR` vale al più `"VAR"`) |
 | 43 | card, `yellow` | `NoP: true` = staff |
 | 44 | card, `yellowRed` | |
 | 45 | card, `red` | |
@@ -133,7 +133,7 @@ Raggruppati per tempo (`Incs["1"]`, `Incs["2"]`). Un gol con assist è un gruppo
 
 La squadra di un gol si ricava dalla variazione del punteggio `Sc`, quindi anche gli autogol finiscono sotto la squadra che ne beneficia. I codici non riconosciuti finiscono nel log (`incidente con codice IT ... ignorato`).
 
-Differenze verificate con SofaScore il 19/12/2026 (Frosinone–Lazio, Inter–Torino): stessi marcatori, minuti, cartellini e cambi. LiveScore però a volte **non riporta l'assist** (Inter–Torino: Adams 8' e Barella 14') e non distingue i cambi per infortunio.
+Differenze verificate con SofaScore il 19/12/2026 (Frosinone–Lazio, Inter–Torino): stessi marcatori, minuti, cartellini e cambi. LiveScore però a volte **non riporta l'assist** (Inter–Torino: Adams 8' e Barella 14') non distingue i cambi per infortunio e non dice se un rigore sbagliato è stato parato o è finito fuori.
 
 ### Provare a mano
 

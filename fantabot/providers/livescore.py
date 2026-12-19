@@ -32,8 +32,8 @@ STAGE_CACHE_SECONDS = 60
 # Codici IT degli incidenti.
 IT_GOAL = 36
 IT_PENALTY_GOAL = 37
-IT_MISSED_PENALTY = 38  # da verificare alla prima occasione
-IT_OWN_GOAL = 39        # da verificare alla prima occasione
+IT_MISSED_PENALTY = 38  # senza esito (parato/fuori): IR vale al più "VAR"
+IT_OWN_GOAL = 39        # Nm = squadra che beneficia del gol
 IT_YELLOW = 43
 IT_YELLOW_RED = 44
 IT_RED = 45
@@ -183,8 +183,8 @@ def parse_incidents(raw: dict[str, Any], lineups: dict[str, Any] | None = None,
                     names: str = "short") -> list[Incident]:
     """Converte incidenti (e cambi dalle formazioni) LiveScore in Incident.
 
-    Codici IT: 36 gol, 37 rigore, 39 autogol (da verificare), 63 assist (nel gruppo del gol),
-    38 rigore sbagliato (da verificare), 43 giallo, 44 doppio giallo, 45 rosso, 62 VAR (ignorato).
+    Codici IT: 36 gol, 37 rigore, 39 autogol, 63 assist (nel gruppo del gol), 38 rigore sbagliato
+    (senza esito), 43 giallo, 44 doppio giallo, 45 rosso, 62 VAR (ignorato).
     Nm: 1 casa, 2 trasferta. NoP=true: staff (es. allenatore). Minuto: Min + MinEx.
     """
     out: list[Incident] = []
@@ -219,7 +219,7 @@ def parse_incidents(raw: dict[str, Any], lineups: dict[str, Any] | None = None,
             elif it == IT_MISSED_PENALTY:
                 out.append(Incident(
                     kind="missed_penalty", minute=int(i.get("Min") or 0), added=_added(i),
-                    is_home=i.get("Nm") == 1, player=_person(i, names), detail=str(i.get("IR") or ""),
+                    is_home=i.get("Nm") == 1, player=_person(i, names), detail="",
                 ))
             elif it not in _IGNORED:
                 log.info("LiveScore: incidente con codice IT %s ignorato (%s %s')", it, i.get("Pn"), i.get("Min"))
