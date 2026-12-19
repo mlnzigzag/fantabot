@@ -29,7 +29,7 @@ Per più dettagli imposta `LOG_LEVEL=DEBUG` nel `.env` e riavvia il servizio.
 | `impossibile determinare la stagione corrente` | Imposta `SOFASCORE_SEASON_ID` a mano (id dalla risposta di `/unique-tournament/23/seasons`). |
 | `curl: (6)` / `(7)` / `(28)` | Rete o DNS del server: `ping www.sofascore.com`. |
 
-A inizio stagione, quando SofaScore pubblica la nuova stagione, il bot la rileva da solo se `SOFASCORE_SEASON_ID` è vuoto. Basta riavviarlo, oppure aspettare: la stagione viene letta una volta per ogni avvio del servizio. Se l'avevi impostata a mano, aggiornala.
+A inizio stagione, quando SofaScore pubblica la nuova stagione, il bot la rileva da solo se `SOFASCORE_SEASON_ID` è vuoto. La stagione viene ricontrollata a ogni aggiornamento del calendario (ogni 3 ore), senza riavvii. Se l'avevi impostata a mano, aggiornala.
 
 ## Telegram
 
@@ -44,6 +44,8 @@ A inizio stagione, quando SofaScore pubblica la nuova stagione, il bot la rileva
 Prova rapida: `python -m fantabot test-telegram`.
 
 Se l'invio fallisce, il messaggio non viene registrato e si ritenta a ogni ciclo, cioè ogni 30 secondi, finché non scade la tolleranza: `NOTIFY_GRACE_MIN` per gli avvisi a orario, 6 ore per i resoconti.
+
+Fanno eccezione gli errori che non si risolvono riprovando: gruppo diventato supergruppo, bot rimosso, chat inesistente. In questi casi il bot smette di scrivere a quella chat fino al prossimo riavvio e manda un solo avviso a `ADMIN_CHAT_ID`, con il nuovo id se Telegram lo indica.
 
 ## Messaggi mancanti o inattesi
 

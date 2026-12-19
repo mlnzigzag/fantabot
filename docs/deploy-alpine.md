@@ -91,7 +91,7 @@ tail -f /home/fantabot/logs/fantabot.log
 Al primo avvio nel log compare:
 
 ```
-... INFO fantabot: FantaBot 0.2.1 avviato: chat [-100...], ciclo ogni 30s
+... INFO fantabot: FantaBot 0.2.2 avviato: chat [-100...], ciclo ogni 30s
 ... INFO fantabot.providers.sofascore: Stagione rilevata automaticamente: 95836
 ... INFO fantabot.engine: Calendario aggiornato (giornata corrente 16, giornate lette [15, 16, 17])
 ```
@@ -177,7 +177,7 @@ Con `ADMIN_CHAT_ID` impostato ricevi su Telegram gli avvisi di problemi con la f
 3. lancia i test: se falliscono torna al commit precedente e non riprova quel commit finché non ne arriva uno nuovo;
 4. riavvia il servizio con `doas rc-service fantabot restart`.
 
-Al riavvio il bot manda a `ADMIN_CHAT_ID` "Aggiornato da 0.2.0 a 0.2.1". Gli aggiornamenti scartati e i riavvii falliti arrivano allo stesso modo. Il registro completo è in `~/logs/update.log`.
+Al riavvio il bot manda a `ADMIN_CHAT_ID` "Aggiornato da 0.2.0 a 0.2.1". Gli aggiornamenti scartati e i riavvii falliti arrivano allo stesso modo. Se un aggiornamento cambia `deploy/openrc/`, `deploy/doas/` o `deploy/logrotate/`, arriva un avviso: quei file sono installati in `/etc` e vanno ricopiati a mano da root (sezioni 5 e 6). Il registro completo è in `~/logs/update.log`.
 
 Prerequisiti:
 

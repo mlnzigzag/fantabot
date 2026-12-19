@@ -147,6 +147,7 @@ class SofaScoreProvider:
         self._timeout = timeout
         self.tournament_id = tournament_id
         self._season_id = season_id
+        self._season_fixed = season_id is not None  # SOFASCORE_SEASON_ID impostato: non si cambia
         self._names = player_names
 
     # ------------------------------------------------------------------ HTTP
@@ -192,7 +193,20 @@ class SofaScoreProvider:
         return (data or {}).get("incidents", [])
 
     # ------------------------------------------------------------------ Provider
+    def _refresh_season(self) -> None:
+        """Rileva di nuovo la stagione corrente, così il bot passa da solo alla stagione successiva."""
+        if self._season_fixed or self._season_id is None:
+            return
+        try:
+            latest = int(self.seasons()[0]["id"])
+        except (IndexError, KeyError, TypeError, ValueError):
+            return  # risposta inattesa: si tiene la stagione nota
+        if latest != self._season_id:
+            log.info("Nuova stagione rilevata: %s (prima %s)", latest, self._season_id)
+            self._season_id = latest
+
     def current_round(self) -> int:
+        self._refresh_season()
         data = self._get(f"/unique-tournament/{self.tournament_id}/season/{self.season_id}/rounds")
         try:
             return int(data["currentRound"]["round"])

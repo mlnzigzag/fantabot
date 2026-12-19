@@ -15,6 +15,26 @@ class NotifyError(Exception):
     pass
 
 
+class NotifyPermanentError(NotifyError):
+    """Telegram rifiuta la chat in modo definitivo: riprovare non serve."""
+
+
+def check_response(status: int, data: dict) -> int | None:
+    """Esito di sendMessage: None se riuscito, secondi di attesa se 429, eccezione altrimenti."""
+    if data.get("ok"):
+        return None
+    params = data.get("parameters") or {}
+    description = data.get("description") or ""
+    if params.get("migrate_to_chat_id"):
+        raise NotifyPermanentError(
+            f"il gruppo è diventato un supergruppo, il nuovo id è {params['migrate_to_chat_id']}")
+    if status == 429 and params.get("retry_after"):
+        return int(params["retry_after"])
+    if status == 403 or (status == 400 and "chat not found" in description.lower()):
+        raise NotifyPermanentError(f"Telegram HTTP {status}: {description} (bot rimosso dal gruppo o chat inesistente)")
+    raise NotifyError(f"Telegram HTTP {status}: {description}")
+
+
 class TelegramNotifier:
     """Invio tramite https://api.telegram.org/bot<token>/sendMessage.
 
@@ -45,14 +65,13 @@ class TelegramNotifier:
                 data = resp.json()
             except ValueError:
                 raise NotifyError(f"risposta Telegram non valida (HTTP {resp.status_code})") from None
-            if data.get("ok"):
+            retry_after = check_response(resp.status_code, data)
+            if retry_after is None:
                 return
-            retry_after = (data.get("parameters") or {}).get("retry_after")
-            if resp.status_code == 429 and retry_after and attempt < 2:
-                log.warning("Telegram: troppe richieste, attendo %ss", retry_after)
-                time.sleep(int(retry_after) + 1)
-                continue
-            raise NotifyError(f"Telegram HTTP {resp.status_code}: {data.get('description')}")
+            if attempt == 2:
+                raise NotifyError("Telegram HTTP 429: troppe richieste")
+            log.warning("Telegram: troppe richieste, attendo %ss", retry_after)
+            time.sleep(retry_after + 1)
 
 
 class ConsoleNotifier:

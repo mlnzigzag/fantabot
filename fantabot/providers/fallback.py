@@ -5,7 +5,8 @@ dipendono da loro. Per questo le partite lette dalla riserva vengono abbinate a 
 database (lette dalla principale) tramite la coppia casa–trasferta, unica in una stagione di
 campionato, e ne prendono id, giornata e nomi delle squadre. Una partita mai vista dalla
 principale riceve l'id della riserva cambiato di segno (negativo): non può coincidere con un
-id SofaScore e viene rimossa quando la principale torna e la restituisce.
+id SofaScore. Quando la principale torna e la restituisce, la partita provvisoria prende il suo id,
+con lo stato e i messaggi già registrati: un resoconto in attesa parte comunque, una volta sola.
 
 Dopo un errore della principale la riserva viene usata direttamente per 1, 2, 4… minuti
 (massimo 30); scaduta la pausa si riprova la principale.
@@ -114,14 +115,15 @@ class FallbackProvider:
                 out.append(replace(fx, id=-fx.id))
         return out
 
-    def _drop_provisional(self, fixtures: list[Fixture]) -> None:
-        """Rimuove le partite con id provvisorio che la principale ora restituisce con il suo id."""
-        pairs = {(team_key(f.home), team_key(f.away)) for f in fixtures}
+    def _adopt_provisional(self, fixtures: list[Fixture]) -> None:
+        """Le partite con id provvisorio che la principale ora restituisce prendono il suo id."""
+        by_pair = {(team_key(f.home), team_key(f.away)): f for f in fixtures}
         for fx in self.db.all_fixtures():
-            if fx.id < 0 and (team_key(fx.home), team_key(fx.away)) in pairs:
-                log.info("Partita %s – %s: id provvisorio %d sostituito da quello di %s",
-                         fx.home, fx.away, fx.id, self.primary_name)
-                self.db.delete_fixture(fx.id)
+            primary = by_pair.get((team_key(fx.home), team_key(fx.away))) if fx.id < 0 else None
+            if primary is not None:
+                log.info("Partita %s – %s: id provvisorio %d sostituito da %d di %s",
+                         fx.home, fx.away, fx.id, primary.id, self.primary_name)
+                self.db.rename_fixture(fx.id, primary.id)
 
     def _secondary_event_id(self, fixture_id: int) -> int:
         if fixture_id < 0:
@@ -141,7 +143,7 @@ class FallbackProvider:
     def round_fixtures(self, rnd: int) -> list[Fixture]:
         def primary() -> list[Fixture]:
             fixtures = self.primary.round_fixtures(rnd)
-            self._drop_provisional(fixtures)
+            self._adopt_provisional(fixtures)
             return fixtures
 
         return self._run(primary, lambda: self._map_secondary(self.secondary.round_fixtures(rnd)))

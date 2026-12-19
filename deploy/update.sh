@@ -65,4 +65,8 @@ fi
 
 rm -f "$FAILED"
 log "aggiornato $old_s -> $new_s (versione $(cat VERSION 2>/dev/null))"
+
+# I file installati in /etc non si aggiornano da soli: vanno ricopiati da root (docs/deploy-alpine.md).
+system=$(git diff --name-only "$old" "$new" -- deploy/openrc deploy/doas deploy/logrotate | tr '\n' ' ')
+[ -z "$system" ] || alert "Aggiornato a $new_s: sono cambiati file da reinstallare a mano da root: $system"
 doas rc-service fantabot restart >> "$LOG" 2>&1 || alert "Aggiornato a $new_s ma il riavvio del servizio è fallito"

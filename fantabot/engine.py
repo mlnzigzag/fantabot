@@ -22,7 +22,7 @@ from .clock import Clock
 from .config import Config
 from .db import DB
 from .models import FINISHED, UNPLAYED, Fixture
-from .notifier import NotifyError
+from .notifier import NotifyError, NotifyPermanentError
 from .providers.base import Provider, ProviderError
 
 log = logging.getLogger(__name__)
@@ -90,6 +90,7 @@ class Engine:
         self._blocked_until = 0
         self._failures = 0
         self._alerted = False
+        self._dead_chats: set[int] = set()  # chat che Telegram rifiuta in modo permanente
 
     # ================================================================== tick
     def tick(self) -> None:
@@ -175,38 +176,40 @@ class Engine:
 
     # ================================================================== messaggi
     def _process(self, now: int) -> None:
-        chats = self.db.enabled_chats()
+        chats = [c for c in self.db.enabled_chats() if c not in self._dead_chats]
         if not chats:
             return
-        for rnd in self.db.rounds_between(now - 7 * DAY, now + 2 * DAY):
-            fixtures = self.db.fixtures_by_round(rnd)
+        for season, rnd in self.db.rounds_between(now - 7 * DAY, now + 2 * DAY):
+            fixtures = self.db.season_round(season, rnd)
             plan = RoundPlan.build(fixtures, self.cfg.recovery_days)
+            # La stagione è nella chiave: la 1ª giornata 27/28 non è la 1ª giornata 26/27.
+            prefix = f"{season}/r{rnd}"
             if plan.first_kickoff is not None:
-                self._pre_round(rnd, plan, chats, now)
+                self._pre_round(rnd, prefix, plan, chats, now)
             self._match_reports(fixtures, chats, now)
             if plan.first_kickoff is not None:
-                self._round_end(rnd, plan, chats, now)
+                self._round_end(rnd, prefix, plan, chats, now)
 
     def _morning_ts(self, first_kickoff: int) -> int:
         day = datetime.fromtimestamp(first_kickoff, self.cfg.tz).date()
         return int(datetime.combine(day, self.cfg.morning_time, tzinfo=self.cfg.tz).timestamp())
 
-    def _pre_round(self, rnd: int, plan: RoundPlan, chats: list[int], now: int) -> None:
+    def _pre_round(self, rnd: int, prefix: str, plan: RoundPlan, chats: list[int], now: int) -> None:
         tz = self.cfg.tz
         first = plan.first_kickoff
         grace = self.cfg.notify_grace_min * 60
         morning = self._morning_ts(first)
 
         if morning <= first:
-            self._dispatch(chats, f"r{rnd}:morning", morning, now, grace,
+            self._dispatch(chats, f"{prefix}:morning", morning, now, grace,
                            lambda: fmt.morning(rnd, plan.first_matches, tz))
         for minutes in self.cfg.pre_kickoff_offsets:
             due = first - minutes * 60
             if due < morning:
                 continue  # cadrebbe prima del messaggio del mattino: non ha senso
-            self._dispatch(chats, f"r{rnd}:pre{minutes}", due, now, grace,
+            self._dispatch(chats, f"{prefix}:pre{minutes}", due, now, grace,
                            lambda m=minutes: fmt.pre_kickoff(rnd, m, plan.first_matches, tz))
-        self._dispatch(chats, f"r{rnd}:kickoff", first, now, grace,
+        self._dispatch(chats, f"{prefix}:kickoff", first, now, grace,
                        lambda: fmt.kickoff(rnd, plan.first_matches))
 
     def _match_reports(self, fixtures: list[Fixture], chats: list[int], now: int) -> None:
@@ -223,10 +226,10 @@ class Engine:
             raise _RenderLater
         return fmt.match_report(fx, incidents, self.cfg.show_substitutions, self.cfg.show_staff_cards)
 
-    def _round_end(self, rnd: int, plan: RoundPlan, chats: list[int], now: int) -> None:
+    def _round_end(self, rnd: int, prefix: str, plan: RoundPlan, chats: list[int], now: int) -> None:
         if not plan.complete:
             return
-        key = f"r{rnd}:end"
+        key = f"{prefix}:end"
         text: str | None = None
         for chat in chats:
             if self.db.notif_status(chat, key):
@@ -262,8 +265,17 @@ class Engine:
             self._send(chat, key, text, now)
 
     def _send(self, chat: int, key: str, text: str, now: int) -> None:
+        if chat in self._dead_chats:
+            return
         try:
             self.notifier.send(chat, text)
+        except NotifyPermanentError as exc:
+            # Riprovare non serve: si smette di scrivere a questa chat fino al prossimo riavvio.
+            self._dead_chats.add(chat)
+            log.error("Chat %s non raggiungibile: %s. Nessun altro invio fino al riavvio", chat, exc)
+            self.notify_admin(f"Non riesco a scrivere nella chat {chat}: {exc}. "
+                              "Correggi TELEGRAM_CHAT_IDS nel .env e riavvia il servizio.")
+            return
         except NotifyError as exc:
             log.error("Invio %s alla chat %s fallito: %s (riprovo al prossimo ciclo)", key, chat, exc)
             return

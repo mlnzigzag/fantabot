@@ -99,7 +99,7 @@ Gli id LiveScore sono diversi da quelli SofaScore, e le chiavi dei messaggi (`fx
 
 I nomi si confrontano senza sigle e anni (`AS Roma` = `Roma`, `AC Milan` = `Milan`, `Como 1907` = `Como`: `team_key` in `providers/livescore.py`).
 
-Una partita mai letta da SofaScore riceve l'id LiveScore **negativo**. Quando SofaScore torna e la restituisce, la versione provvisoria viene rimossa.
+Una partita mai letta da SofaScore riceve l'id LiveScore **negativo**. Quando SofaScore torna e la restituisce, la partita provvisoria prende l'id SofaScore insieme allo stato e ai messaggi già registrati: un resoconto in attesa parte comunque, e chi l'ha già ricevuto non lo riceve di nuovo.
 
 ### Partite
 

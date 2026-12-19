@@ -132,6 +132,10 @@ def _missed(i: Incident) -> str:
 
 
 def _sub(i: Incident) -> str:
+    if i.player is None and i.player_out:
+        # Uscito senza che entrasse nessuno (es. infortunio a cambi esauriti)
+        why = "uscito per infortunio" if i.detail == "injury" else "uscito"
+        return f"{_e(i.player_out)} {minute_str(i)} ({why}, senza sostituto)"
     text = f"{_e(i.player)} {minute_str(i)} (per {_e(i.player_out)}"
     return text + (", infortunio)" if i.detail == "injury" else ")")
 

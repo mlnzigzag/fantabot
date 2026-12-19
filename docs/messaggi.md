@@ -97,7 +97,7 @@ Juventus – Monza (rinviata)
 | ❌ Rigori sbagliati | "(parato)", "(fuori)", "(palo)", "(traversa)" |
 | 🟥 Espulsi | rosso diretto e "(doppio giallo)" |
 | 🟨 Ammoniti | solo i gialli. Chi viene espulso per doppio giallo compare con il primo giallo qui e con l'espulsione sopra. |
-| 🔄 Subentrati | chi entra, minuto, "(per X)" chi esce, ", infortunio" se il cambio è per infortunio. Si disattiva con `SHOW_SUBSTITUTIONS=false`. |
+| 🔄 Subentrati | chi entra, minuto, "(per X)" chi esce, ", infortunio" se il cambio è per infortunio. Chi esce senza che entri nessuno (es. infortunio a cambi esauriti): "D. Bîrligea 82' (uscito per infortunio, senza sostituto)". Si disattiva con `SHOW_SUBSTITUTIONS=false`. |
 
 - **Minuti**: `90+3'` per il recupero. I cartellini allo staff dati prima del fischio d'inizio sono indicati come "pre-gara".
 - **Ordine**: in ogni riga gli eventi sono in ordine cronologico, divisi per squadra (prima la squadra di casa).
@@ -112,6 +112,8 @@ Juventus – Monza (rinviata)
 **Avvisi all'admin** (`ADMIN_CHAT_ID`):
 - `⚠️ FantaBot — Aggiornato da 0.2.0 a 0.2.1.` all'avvio dopo un aggiornamento;
 - `⚠️ FantaBot — Aggiornamento a abc1234 non applicato: test falliti ...` da `deploy/update.sh`;
+- `⚠️ FantaBot — Aggiornato a abc1234: sono cambiati file da reinstallare a mano da root: deploy/openrc/fantabot` da `deploy/update.sh`;
+- `⚠️ FantaBot — Non riesco a scrivere nella chat -123: il gruppo è diventato un supergruppo, il nuovo id è -100... ` una volta sola, poi il bot smette di scrivere a quella chat fino al riavvio;
 - `⚠️ FantaBot — SofaScore non risponde (HTTP 403 su ...). Uso LiveScore.` dal secondo errore consecutivo di SofaScore;
 - `⚠️ FantaBot — SofaScore di nuovo raggiungibile, torno a usarlo.` quando SofaScore torna;
 - `⚠️ FantaBot — Fonte dati non raggiungibile: HTTP 403 su ... Continuo a riprovare.` al terzo errore consecutivo, se non risponde nemmeno LiveScore (o la riserva è disattivata);

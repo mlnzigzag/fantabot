@@ -2,12 +2,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 FINISHED = "finished"
 NOT_STARTED = "notstarted"
 IN_PROGRESS = "inprogress"
 # Stati di una partita che non verrà giocata nella data prevista.
 UNPLAYED = frozenset({"postponed", "canceled", "cancelled", "abandoned", "removed"})
+
+
+SEASON_START_MONTH = 7  # la stagione di Serie A va da agosto a maggio: luglio separa le stagioni
+
+
+def season_of(ts: int) -> int:
+    """Anno d'inizio della stagione di una partita: 2026 per tutta la 26/27 (luglio 2026 - giugno 2027)."""
+    dt = datetime.fromtimestamp(ts, timezone.utc)
+    return dt.year if dt.month >= SEASON_START_MONTH else dt.year - 1
 
 
 @dataclass

@@ -62,11 +62,13 @@ Poi calcola i messaggi dovuti e il loro orario.
 
 | Chiave | Orario | Tolleranza |
 |---|---|---|
-| `r{N}:morning` | `MORNING_TIME` del giorno del primo calcio d'inizio | `NOTIFY_GRACE_MIN` |
-| `r{N}:pre{M}` | primo calcio d'inizio − M minuti, per ogni M in `PRE_KICKOFF_OFFSETS` | `NOTIFY_GRACE_MIN` |
-| `r{N}:kickoff` | primo calcio d'inizio | `NOTIFY_GRACE_MIN` |
+| `{S}/r{N}:morning` | `MORNING_TIME` del giorno del primo calcio d'inizio | `NOTIFY_GRACE_MIN` |
+| `{S}/r{N}:pre{M}` | primo calcio d'inizio − M minuti, per ogni M in `PRE_KICKOFF_OFFSETS` | `NOTIFY_GRACE_MIN` |
+| `{S}/r{N}:kickoff` | primo calcio d'inizio | `NOTIFY_GRACE_MIN` |
 | `fx{ID}:ft` | `finished_seen_at` + `FT_PUBLISH_DELAY` | 6 ore |
-| `r{N}:end` | quando tutte le partite *regular* sono finite e i loro resoconti sono usciti | — |
+| `{S}/r{N}:end` | quando tutte le partite *regular* sono finite e i loro resoconti sono usciti | — |
+
+`{S}` è l'anno d'inizio della stagione (2026 per la 26/27; il cambio è il 1° luglio). Senza la stagione nella chiave, la 1ª giornata di una stagione nuova risulterebbe già notificata da quella precedente. Per lo stesso motivo una giornata considera solo le partite della propria stagione. Le chiavi registrate fino alla 0.2.1 (`r{N}:...`) vengono convertite all'avvio.
 
 ### Regole di invio (`_dispatch`)
 
@@ -79,7 +81,7 @@ Poi calcola i messaggi dovuti e il loro orario.
 
 ### Fine giornata
 
-`r{N}:end` parte quando:
+`{S}/r{N}:end` parte quando:
 
 1. tutte le partite *regular* sono `finished`;
 2. per ogni partita con fine rilevata, il resoconto è già stato inviato o saltato;

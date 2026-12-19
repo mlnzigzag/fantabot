@@ -269,3 +269,52 @@ def test_secondary_only_without_primary(setup):
     assert only.current_round() == 16
     assert {f.id for f in only.round_fixtures(16)} == {16285125, -1785499}
     assert only.incidents(16285125) == [GOAL]
+
+
+def test_sub_out_without_replacement():
+    lineups = {"Subs": {"2": [
+        pl(5, 62, 2, "D. Bîrligea", ID="36364", IDo="63638"),
+        pl(4, 62, 2, "G. Kvernadze", ID="63638", IDo="36364"),
+        pl(4, 82, 2, "D. Bîrligea", ID="36364", IDo=None),  # uscita senza ingresso
+    ]}}
+    subs = parse_incidents({}, lineups)
+    assert [(s.player, s.player_out, s.minute) for s in subs] == [
+        ("D. Bîrligea", "G. Kvernadze", 62), (None, "D. Bîrligea", 82)]
+
+
+def test_provisional_report_survives_primary_return(setup):
+    """Partita vista solo da LiveScore e finita: quando SofaScore torna, il resoconto non si perde."""
+    db, now, sofa, live, prov, alerts = setup
+    sofa.fail = True
+    live.fixtures[1] = Fixture(1785499, 16, 1_000_000, "inprogress", "Milan", "Como")
+    for f in prov.round_fixtures(16):
+        db.upsert_fixture(f, now["t"])
+    live.fixtures[1] = Fixture(1785499, 16, 1_000_000, "finished", "Milan", "Como", 1, 0)
+    now["t"] += 61
+    for f in prov.round_fixtures(16):
+        assert db.upsert_fixture(f, now["t"]) == (f.id == -1785499)   # fine rilevata sull'id provvisorio
+    db.mark(5, "fx-1785499:ft", "sent", now["t"])                     # resoconto già inviato a una chat
+    now["t"] += 121
+    sofa.fail = False
+    sofa.fixtures.append(Fixture(16285132, 16, 1_000_000, "finished", "Milan", "Como", 1, 0))
+    for f in prov.round_fixtures(16):
+        db.upsert_fixture(f, now["t"])
+    adopted = db.get_fixture(16285132)
+    assert db.get_fixture(-1785499) is None
+    assert adopted.finished_seen_at is not None                        # i resoconti mancanti partono
+    assert db.notif_status(5, "fx16285132:ft") == "sent"               # e chi l'ha già ricevuto non lo riceve due volte
+    assert db.notif_status(5, "fx-1785499:ft") is None
+
+
+def test_sofascore_season_refresh():
+    from fantabot.providers.sofascore import SofaScoreProvider
+
+    p = SofaScoreProvider.__new__(SofaScoreProvider)
+    p.tournament_id, p._season_id, p._season_fixed = 23, 95836, False
+    answers = {"/unique-tournament/23/seasons": {"seasons": [{"id": 99999}, {"id": 95836}]},
+               "/unique-tournament/23/season/99999/rounds": {"currentRound": {"round": 1}}}
+    p._get = answers.get
+    assert p.current_round() == 1 and p.season_id == 99999
+    p._season_id, p._season_fixed = 95836, True                        # SOFASCORE_SEASON_ID impostato
+    answers["/unique-tournament/23/season/95836/rounds"] = {"currentRound": {"round": 38}}
+    assert p.current_round() == 38 and p.season_id == 95836

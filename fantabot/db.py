@@ -8,10 +8,11 @@ Tabelle:
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
-from .models import FINISHED, UNPLAYED, Fixture
+from .models import FINISHED, UNPLAYED, Fixture, season_of
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chats (
@@ -61,6 +62,23 @@ class DB:
             self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Versione 2: le chiavi dei messaggi di giornata contengono la stagione ("2026/r16:end").
+
+        Le chiavi vecchie ("r16:end") prendono la stagione dall'istante in cui sono state registrate.
+        """
+        if int(self.meta_get("schema") or 1) >= 2:
+            return
+        old = re.compile(r"^r\d+:")
+        with self.conn:
+            rows = self.conn.execute("SELECT chat_id, key, at FROM notifications").fetchall()
+            for r in rows:
+                if old.match(r["key"]):
+                    self.conn.execute("UPDATE notifications SET key = ? WHERE chat_id = ? AND key = ?",
+                                      (f"{season_of(r['at'])}/{r['key']}", r["chat_id"], r["key"]))
+            self.conn.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('schema', '2')")
 
     def close(self) -> None:
         self.conn.close()
@@ -138,15 +156,38 @@ class DB:
         with self.conn:
             self.conn.execute("DELETE FROM fixtures WHERE id = ?", (fixture_id,))
 
+    def rename_fixture(self, old_id: int, new_id: int) -> None:
+        """Cambia l'id di una partita, portando con sé lo stato e i messaggi già registrati (fx{id}:ft).
+
+        Se new_id esiste già, la partita old_id viene eliminata: new_id eredita la fine rilevata
+        (se non ne ha una) e i messaggi registrati.
+        """
+        old_key, new_key = f"fx{old_id}:ft", f"fx{new_id}:ft"
+        old = self.get_fixture(old_id)
+        with self.conn:
+            if old is None:
+                return
+            if self.conn.execute("SELECT 1 FROM fixtures WHERE id = ?", (new_id,)).fetchone():
+                self.conn.execute("UPDATE fixtures SET finished_seen_at = COALESCE(finished_seen_at, ?) WHERE id = ?",
+                                  (old.finished_seen_at, new_id))
+                self.conn.execute("DELETE FROM fixtures WHERE id = ?", (old_id,))
+            else:
+                self.conn.execute("UPDATE fixtures SET id = ? WHERE id = ?", (new_id, old_id))
+            self.conn.execute("UPDATE OR IGNORE notifications SET key = ? WHERE key = ?", (new_key, old_key))
+            self.conn.execute("DELETE FROM notifications WHERE key = ?", (old_key,))
+
     def fixtures_by_round(self, rnd: int) -> list[Fixture]:
         rows = self.conn.execute("SELECT * FROM fixtures WHERE round = ? ORDER BY start_ts, id", (rnd,))
         return [self._row_to_fixture(r) for r in rows]
 
-    def rounds_between(self, ts_from: int, ts_to: int) -> list[int]:
-        rows = self.conn.execute(
-            "SELECT DISTINCT round FROM fixtures WHERE start_ts BETWEEN ? AND ? ORDER BY round", (ts_from, ts_to)
-        )
-        return [r["round"] for r in rows]
+    def rounds_between(self, ts_from: int, ts_to: int) -> list[tuple[int, int]]:
+        """Coppie (stagione, giornata) con almeno una partita tra ts_from e ts_to."""
+        rows = self.conn.execute("SELECT round, start_ts FROM fixtures WHERE start_ts BETWEEN ? AND ?", (ts_from, ts_to))
+        return sorted({(season_of(r["start_ts"]), r["round"]) for r in rows})
+
+    def season_round(self, season: int, rnd: int) -> list[Fixture]:
+        """Partite di una giornata di una stagione (la stessa giornata delle altre stagioni è esclusa)."""
+        return [f for f in self.fixtures_by_round(rnd) if season_of(f.start_ts) == season]
 
     def open_rounds(self, since_ts: int) -> set[int]:
         """Giornate con partite non ancora finite (comprese rinviate) a partire da since_ts."""
@@ -178,8 +219,8 @@ class DB:
 
     def notifications(self, chat_id: int | None = None) -> list[sqlite3.Row]:
         if chat_id is None:
-            return list(self.conn.execute("SELECT * FROM notifications ORDER BY at, key"))
-        return list(self.conn.execute("SELECT * FROM notifications WHERE chat_id = ? ORDER BY at, key", (chat_id,)))
+            return list(self.conn.execute("SELECT * FROM notifications ORDER BY at, rowid"))
+        return list(self.conn.execute("SELECT * FROM notifications WHERE chat_id = ? ORDER BY at, rowid", (chat_id,)))
 
     # ------------------------------------------------------------------ meta
     def meta_get(self, key: str) -> str | None:

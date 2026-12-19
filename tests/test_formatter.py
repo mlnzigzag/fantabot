@@ -67,3 +67,15 @@ def test_round_end_deferred():
 
 def test_to_plain():
     assert fmt.to_plain("<b>A &amp; B</b>") == "A & B"
+
+
+def test_sub_without_replacement():
+    # Milan–Frosinone (12ª): Bîrligea esce infortunato all'82' a cambi esauriti
+    raw = [{"incidentType": "substitution", "incidentClass": "injury", "injury": True, "time": 82,
+            "isHome": False, "playerOut": {"name": "Daniel Bîrligea", "shortName": "D. Bîrligea"}}]
+    inc = parse_incidents(raw)
+    assert (inc[0].player, inc[0].player_out, inc[0].detail) == (None, "D. Bîrligea", "injury")
+    fx = Fixture(16285098, 12, 0, "finished", "Milan", "Frosinone", 5, 1)
+    text = fmt.match_report(fx, inc)
+    assert "D. Bîrligea 82' (uscito per infortunio, senza sostituto)" in text
+    assert "?" not in text

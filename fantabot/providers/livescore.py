@@ -229,10 +229,21 @@ def parse_incidents(raw: dict[str, Any], lineups: dict[str, Any] | None = None,
 
 
 def parse_subs(lineups: dict[str, Any] | None, names: str = "short") -> list[Incident]:
-    """Cambi dalla sezione Subs delle formazioni: IT 5 entra, IT 4 esce, collegati da IDo."""
+    """Cambi dalla sezione Subs delle formazioni: IT 5 entra, IT 4 esce, collegati da IDo.
+
+    Un'uscita senza ingresso collegato (es. infortunio a cambi esauriti) diventa un cambio senza
+    giocatore entrato, come in SofaScore.
+    """
     out = []
     items = _flatten((lineups or {}).get("Subs") or {})
     outs = {(i.get("Nm"), str(i.get("ID"))): i for i in items if i.get("IT") == IT_SUB_OUT}
+    paired = {(i.get("Nm"), str(i.get("IDo"))) for i in items if i.get("IT") == IT_SUB_IN}
+    for key, i in outs.items():
+        if key not in paired:
+            out.append(Incident(
+                kind="sub", minute=int(i.get("Min") or 0), added=_added(i), is_home=i.get("Nm") == 1,
+                player=None, player_out=_person(i, names), detail="regular",
+            ))
     for i in items:
         if i.get("IT") != IT_SUB_IN:
             continue
