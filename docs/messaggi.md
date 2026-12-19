@@ -110,6 +110,8 @@ Juventus – Monza (rinviata)
 - "Da recuperare": partite rinviate o annullate, e recuperi già fissati con la loro data ("recupero 14/01 alle 18:30").
 
 **Avvisi all'admin** (`ADMIN_CHAT_ID`):
+- `⚠️ FantaBot — Aggiornato da 0.2.0 a 0.2.1.` all'avvio dopo un aggiornamento;
+- `⚠️ FantaBot — Aggiornamento a abc1234 non applicato: test falliti ...` da `deploy/update.sh`;
 - `⚠️ FantaBot — SofaScore non risponde (HTTP 403 su ...). Uso LiveScore.` dal secondo errore consecutivo di SofaScore;
 - `⚠️ FantaBot — SofaScore di nuovo raggiungibile, torno a usarlo.` quando SofaScore torna;
 - `⚠️ FantaBot — Fonte dati non raggiungibile: HTTP 403 su ... Continuo a riprovare.` al terzo errore consecutivo, se non risponde nemmeno LiveScore (o la riserva è disattivata);

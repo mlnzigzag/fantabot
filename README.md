@@ -44,6 +44,7 @@ python -m fantabot run           # avvio
 | `run` | avvia il bot (è il comando del servizio) |
 | `check [--source livescore]` | interroga la fonte e mostra le partite della giornata corrente e della successiva |
 | `test-telegram` | invia un messaggio di prova a tutte le chat configurate (e all'admin) |
+| `notify-admin TESTO` | invia un avviso a `ADMIN_CHAT_ID` (usato dall'aggiornamento automatico) |
 | `preview ID [--round N] [--source livescore]` | stampa il resoconto di una partita reale senza inviarlo |
 | `record N` | salva la giornata N (partite e incidenti) in `DATA_DIR/replay/` |
 | `replay FILE [--telegram] [--speed X]` | riproduce una giornata salvata con orologio simulato |
@@ -55,7 +56,7 @@ Opzione globale: `--env PERCORSO` per usare un file di configurazione diverso da
 - [docs/architettura.md](docs/architettura.md): componenti, ciclo, regole di invio, casi limite
 - [docs/configurazione.md](docs/configurazione.md): tutti i parametri, come trovare token e chat id
 - [docs/fonte-dati.md](docs/fonte-dati.md): endpoint SofaScore, mappatura dei campi, come aggiungere un'altra fonte
-- [docs/deploy-alpine.md](docs/deploy-alpine.md): installazione su Alpine con venv e OpenRC, log, backup, aggiornamenti
+- [docs/deploy-alpine.md](docs/deploy-alpine.md): installazione su Alpine con venv e OpenRC, log, backup, aggiornamento automatico
 - [docs/deploy-docker.md](docs/deploy-docker.md): alternativa con Docker
 - [docs/replay-e-test.md](docs/replay-e-test.md): test automatici e prove con giornate registrate
 - [docs/messaggi.md](docs/messaggi.md): esempi di tutti i messaggi
@@ -81,6 +82,8 @@ fantabot/
     replay.py          fonte simulata da file registrato
 tests/                 pytest + dati campione
 deploy/openrc/         servizio OpenRC
+deploy/doas/           permessi per gestire il servizio come utente fantabot
+deploy/update.sh       aggiornamento automatico da origin/main (cron)
 deploy/logrotate/      rotazione log
 Dockerfile, docker-compose.yml
 ```

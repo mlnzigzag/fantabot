@@ -10,7 +10,7 @@ Struttura sul server:
   logs/           fantabot.log
 ```
 
-Tutti i comandi sono da **root**, salvo dove indicato con `su - fantabot`.
+Tutti i comandi sono da **root**, salvo dove indicato con `su - fantabot` o "come `fantabot`".
 
 ## 1. Pacchetti e utente
 
@@ -111,6 +111,24 @@ rc-service fantabot stop
 rc-status | grep fantabot
 ```
 
+### Gestire il servizio come `fantabot`
+
+Con `doas` l'utente `fantabot` può avviare, fermare, riavviare e controllare il servizio senza passare da root. Serve anche all'aggiornamento automatico (sezione 9). Da root:
+
+```sh
+apk add doas
+install -m 0400 /home/fantabot/app/deploy/doas/fantabot.conf /etc/doas.d/fantabot.conf
+doas -C /etc/doas.d/fantabot.conf && echo ok
+```
+
+Poi, come `fantabot`:
+
+```sh
+doas rc-service fantabot restart     # anche start, stop, status
+```
+
+Sono permessi solo questi quattro comandi, senza password e con esattamente questi argomenti. Qualsiasi altro comando con `doas` viene rifiutato.
+
 ## 6. Rotazione dei log
 
 ```sh
@@ -150,17 +168,45 @@ Con `ADMIN_CHAT_ID` impostato ricevi su Telegram gli avvisi di problemi con la f
 
 ## 9. Aggiornare il codice
 
+### Automatico
+
+`deploy/update.sh`, lanciato da cron come `fantabot`, controlla ogni 5 minuti se su `origin/main` c'è un commit nuovo. Se c'è:
+
+1. lo scarica, solo se è un fast-forward e non ci sono modifiche locali ai file del repository;
+2. reinstalla le dipendenze se `requirements*.txt` è cambiato;
+3. lancia i test: se falliscono torna al commit precedente e non riprova quel commit finché non ne arriva uno nuovo;
+4. riavvia il servizio con `doas rc-service fantabot restart`.
+
+Al riavvio il bot manda a `ADMIN_CHAT_ID` "Aggiornato da 0.2.0 a 0.2.1". Gli aggiornamenti scartati e i riavvii falliti arrivano allo stesso modo. Il registro completo è in `~/logs/update.log`.
+
+Prerequisiti:
+
+- `doas` configurato (sezione 5);
+- `git fetch` funzionante come `fantabot` senza interazione: chiave SSH senza passphrase o repository pubblico;
+- `crond` attivo (sezione 6).
+
+Installazione, come `fantabot`:
+
 ```sh
-rc-service fantabot stop
-su - fantabot
-cd ~/app
-unzip -o /tmp/fantabot.zip -d /tmp/fb && cp -r /tmp/fb/fantabot/. ~/app/ && rm -rf /tmp/fb   # oppure git pull
-. ~/.venv/bin/activate && pip install -r requirements.txt && python -m pytest -q
-exit
-rc-service fantabot start
+chmod +x ~/app/deploy/update.sh
+~/app/deploy/update.sh; echo "exit $?"; tail ~/logs/update.log     # prova a mano
+( crontab -l 2>/dev/null | grep -v deploy/update.sh; echo "*/5 * * * * /home/fantabot/app/deploy/update.sh" ) | crontab -
+crontab -l
 ```
 
-Lo `.env` non viene sovrascritto, perché non è nell'archivio. Il database è compatibile tra versioni: le tabelle mancanti vengono create all'avvio.
+Per sospendere gli aggiornamenti, togli la riga con `crontab -e`. Per riprovare un commit scartato, cancella `~/data/update-failed`.
+
+### Manuale
+
+Come `fantabot`:
+
+```sh
+cd ~/app && git pull --ff-only
+. ~/.venv/bin/activate && pip install -r requirements-dev.txt && python -m pytest -q
+doas rc-service fantabot restart
+```
+
+Lo `.env` non viene toccato, perché non è nel repository. Il database è compatibile tra versioni: le tabelle mancanti vengono create all'avvio.
 
 ## 10. Disinstallare
 

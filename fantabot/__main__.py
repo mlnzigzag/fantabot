@@ -61,6 +61,10 @@ def cmd_run(cfg: Config, args) -> int:
                     admin_notifier=notifier, heartbeat_path=cfg.data_dir / "heartbeat")
     if hasattr(provider, "on_switch"):
         provider.on_switch = engine.notify_admin
+    previous = db.meta_get("version")
+    if previous != __version__:
+        db.meta_set("version", __version__)
+        engine.notify_admin(f"Aggiornato da {previous} a {__version__}." if previous else f"Avviata la versione {__version__}.")
 
     stop = {"flag": False}
 
@@ -120,6 +124,20 @@ def cmd_test_telegram(cfg: Config, args) -> int:
             ok = False
             print(f"chat {chat}: ERRORE {exc}")
     return 0 if ok else 1
+
+
+# --------------------------------------------------------------------------- notify-admin
+def cmd_notify_admin(cfg: Config, args) -> int:
+    """Invia un avviso a ADMIN_CHAT_ID (usato da deploy/update.sh)."""
+    if cfg.admin_chat_id is None:
+        print("ADMIN_CHAT_ID non impostato: avviso non inviato", file=sys.stderr)
+        return 0
+    try:
+        TelegramNotifier(cfg.telegram_token, cfg.http_timeout).send(cfg.admin_chat_id, fmt.admin_alert(args.text))
+    except NotifyError as exc:
+        print(f"Avviso non inviato: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 # --------------------------------------------------------------------------- preview
@@ -213,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--source", choices=["sofascore", "livescore"], default="sofascore",
                    help="fonte da interrogare (default sofascore)")
     sub.add_parser("test-telegram", help="invia un messaggio di prova alle chat configurate")
+    p = sub.add_parser("notify-admin", help="invia un avviso a ADMIN_CHAT_ID")
+    p.add_argument("text")
 
     p = sub.add_parser("preview", help="mostra il resoconto di una partita reale senza inviarlo")
     p.add_argument("event_id", type=int)
@@ -233,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--telegram", action="store_true", help="invia davvero i messaggi su Telegram")
 
     args = parser.parse_args(argv)
-    needs_telegram = args.command in {"run", "test-telegram"}
+    needs_telegram = args.command in {"run", "test-telegram", "notify-admin"}
     try:
         cfg = load_config(args.env, require_telegram=needs_telegram)
     except ConfigError as exc:
@@ -245,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
         "run": cmd_run,
         "check": cmd_check,
         "test-telegram": cmd_test_telegram,
+        "notify-admin": cmd_notify_admin,
         "preview": cmd_preview,
         "record": cmd_record,
         "replay": cmd_replay,
