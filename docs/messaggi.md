@@ -1,6 +1,6 @@
 # Messaggi
 
-Esempi reali generati dalla modalità replay con il campione dei test (`python -m fantabot replay tests/data/round_sample.json`) e la configurazione di default. Su Telegram titoli e nomi delle squadre sono in **grassetto** e le squadre nelle sezioni in *corsivo*.
+Esempi reali generati dalla modalità replay con il campione dei test (`python -m fantabot replay tests/data/round_sample.json`) e la configurazione di default. Su Telegram titoli e nomi delle squadre sono in **grassetto** e le squadre nelle righe dei cartellini in *corsivo*. I cambi sono in un riquadro richiudibile: chiuso mostra le prime righe, si apre con un tocco.
 
 Le righe `──── [...] ────` sono aggiunte dal replay: indicano l'ora simulata d'invio e la chat, e non fanno parte del messaggio.
 
@@ -29,48 +29,67 @@ In campo: Udinese – Frosinone
 🏁 Udinese 2–3 Frosinone
 15ª giornata · finale
 
-⚽ Gol
-Udinese: J. Abankwah 32', N. Zaniolo 75' (ass. M. Vojvoda)
-Frosinone: F. Ghedjemis 3' (ass. A. Zerbin), R. Schmid 10' (ass. F. Ghedjemis), I. Monterisi 90+3' (ass. G. Calò)
+⚽ Udinese
+• J. Abankwah 32'
+• N. Zaniolo 75' (ass. M. Vojvoda)
 
-🟨 Ammoniti
-Udinese: J. Abankwah 81', N. Zaniolo 85'
-Frosinone: I. Monterisi 42', G. Bracaglia 50', G. Cittadini 56', O. Fayed 66', P. Masini 90+7'
+⚽ Frosinone
+• F. Ghedjemis 3' (ass. A. Zerbin)
+• R. Schmid 10' (ass. F. Ghedjemis)
+• I. Monterisi 90+3' (ass. G. Calò)
 
-🔄 Subentrati
-Udinese: L. Jovanović 62' (per H. Kamara), J. Arizala 82' (per J. Abankwah), G. Vinciati 86' (per N. Zaniolo), L. Miller 86' (per S. Lovrić)
-Frosinone: O. Fayed 59' (per G. Cittadini), A. Raimondo 71' (per T. Bobček), S. Fini 71' (per A. Zerbin), F. Grillitsch 90+5' (per F. Ghedjemis), G. Calvani 90+5' (per R. Schmid)
+🟨 Udinese: J. Abankwah 81', N. Zaniolo 85'
+🟨 Frosinone: I. Monterisi 42', G. Bracaglia 50', G. Cittadini 56', O. Fayed 66', P. Masini 90+7'
+
+🔄 Cambi
+Udinese
+62' L. Jovanović ⇄ H. Kamara
+82' J. Arizala ⇄ J. Abankwah
+86' G. Vinciati ⇄ N. Zaniolo
+86' L. Miller ⇄ S. Lovrić
+Frosinone
+59' O. Fayed ⇄ G. Cittadini
+71' A. Raimondo ⇄ T. Bobček
+71' S. Fini ⇄ A. Zerbin
+90+5' F. Grillitsch ⇄ F. Ghedjemis
+90+5' G. Calvani ⇄ R. Schmid
 
 ──── [dom 13/12 14:33] chat 0 ────
 🏁 Lazio 2–1 Roma
 15ª giornata · finale
 
-⚽ Gol
-Lazio: T. Castellanos 64', M. Zaccagni 88' (ass. M. Guendouzi)
-Roma: A. Dovbyk 20'
+⚽ Lazio
+• T. Castellanos 64'
+• M. Zaccagni 88' (ass. M. Guendouzi)
 
-🟥 Espulsi
-Roma: R. Kolo Muani 5'
+⚽ Roma
+• A. Dovbyk 20'
+
+🟥 Roma: R. Kolo Muani 5'
 
 ──── [dom 13/12 17:03] chat 0 ────
 🏁 Inter 3–3 Torino
 15ª giornata · finale
 
-⚽ Gol
-Inter: M. Thuram 5' (ass. F. Dimarco), L. Martínez 30' (ass. N. Barella), P. Sučić 90+4' (rig.)
-Torino: D. Zapata 12', C. Kabasele 41' (aut.), N. Vlašić 70' (ass. C. Adams)
+⚽ Inter
+• M. Thuram 5' (ass. F. Dimarco)
+• L. Martínez 30' (ass. N. Barella)
+• P. Sučić 90+4' (rig.)
+
+⚽ Torino
+• D. Zapata 12'
+• C. Kabasele 41' (aut.)
+• N. Vlašić 70' (ass. C. Adams)
 
 ❌ Rigori sbagliati
 Torino: C. Adams 78' (parato)
 
-🟥 Espulsi
-Torino: P. Comuzzo 84' (doppio giallo)
+🟥 Torino: P. Comuzzo 84' (doppio giallo)
+🟨 Torino: P. Comuzzo 60'
 
-🟨 Ammoniti
-Torino: P. Comuzzo 60'
-
-🔄 Subentrati
-Inter: F. P. Esposito 55' (per M. Thuram, infortunio)
+🔄 Cambi
+Inter
+55' F. P. Esposito ⇄ M. Thuram (infortunio)
 
 ──── [dom 13/12 17:03] chat 0 ────
 🏁 15ª giornata terminata
@@ -89,18 +108,19 @@ Juventus – Monza (rinviata)
 - Se più partite iniziano insieme come prime della giornata, il messaggio le elenca tutte: "Prime partite: A – B, C – D alle 15:00".
 - Le durate sono scritte in italiano: "2 ore", "1 ora", "35 minuti", "1 ora e 30 minuti".
 
-**Resoconto di fine partita**, sezioni in quest'ordine. Le sezioni vuote non compaiono, tranne i gol: se non ce ne sono, il messaggio dice "⚽ Nessun gol".
+**Resoconto di fine partita**, blocchi in quest'ordine. I blocchi vuoti non compaiono, tranne i gol: se non ce ne sono, il messaggio dice "⚽ Nessun gol".
 
-| Sezione | Contenuto |
+| Blocco | Contenuto |
 |---|---|
-| ⚽ Gol | marcatore e minuto; "(rig.)" se su rigore, "(aut.)" se autogol, "(ass. X)" se c'è l'assist |
+| ⚽ *Squadra* | un marcatore per riga, in ordine di primo gol. Più gol dello stesso giocatore stanno sulla stessa riga, ognuno con le sue note: "• L. Martínez 50' (ass. N. Barella), 89' (rig.)". Note: "(rig.)" su rigore, "(aut.)" autogol, "(ass. X)" assist. |
 | ❌ Rigori sbagliati | "(parato)", "(fuori)", "(palo)", "(traversa)" |
-| 🟥 Espulsi | rosso diretto e "(doppio giallo)" |
-| 🟨 Ammoniti | solo i gialli. Chi viene espulso per doppio giallo compare con il primo giallo qui e con l'espulsione sopra. |
-| 🔄 Subentrati | chi entra, minuto, "(per X)" chi esce, ", infortunio" se il cambio è per infortunio. Chi esce senza che entri nessuno (es. infortunio a cambi esauriti): "D. Bîrligea 82' (uscito per infortunio, senza sostituto)". Si disattiva con `SHOW_SUBSTITUTIONS=false`. |
+| 🟥 *Squadra*: | rosso diretto e "(doppio giallo)" |
+| 🟨 *Squadra*: | solo i gialli. Chi viene espulso per doppio giallo compare con il primo giallo qui e con l'espulsione sopra. |
+| 🔄 Cambi | riquadro richiudibile, un cambio per riga: "46' M. Koné ⇄ M. de Roon" (prima chi entra, poi chi esce), "(infortunio)" se il cambio è per infortunio. Chi esce senza che entri nessuno (es. infortunio a cambi esauriti): "82' D. Bîrligea (uscito per infortunio, senza sostituto)". Si disattiva con `SHOW_SUBSTITUTIONS=false`. |
 
+- **Telegram rifiuta la formattazione** (caso raro, per esempio un client o un'API che non riconosce il riquadro): il messaggio viene reinviato in testo semplice, senza grassetti né riquadro, invece di andare perso.
 - **Minuti**: `90+3'` per il recupero. I cartellini a chi non era in campo sono segnati "(dalla panchina)", per esempio un giocatore già sostituito che protesta. SofaScore non dà il minuto di questi cartellini e di quelli allo staff: in quel caso il minuto non compare.
-- **Ordine**: in ogni riga gli eventi sono in ordine cronologico, divisi per squadra (prima la squadra di casa).
+- **Ordine**: eventi in ordine cronologico, divisi per squadra (prima la squadra di casa).
 - **Cartellini annullati** (`rescinded`): non compaiono.
 - **Cartellini all'allenatore**: compaiono solo con `SHOW_STAFF_CARDS=true`, segnati con "(all.)".
 - **Nomi**: `PLAYER_NAMES=short` → "N. Zaniolo"; `full` → "Nicolò Zaniolo".

@@ -77,7 +77,7 @@ Il resoconto arriva quindi tra `FT_PUBLISH_DELAY` e `FT_PUBLISH_DELAY + POLL_INT
 
 | Variabile | Default | Descrizione |
 |---|---|---|
-| `SHOW_SUBSTITUTIONS` | `true` | Mostra la sezione Subentrati. |
+| `SHOW_SUBSTITUTIONS` | `true` | Mostra il riquadro dei cambi. |
 | `SHOW_STAFF_CARDS` | `false` | Mostra i cartellini ad allenatori e staff, segnati con "(all.)". |
 | `PLAYER_NAMES` | `short` | `short` → "N. Zaniolo", `full` → "Nicolò Zaniolo". |
 

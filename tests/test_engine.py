@@ -284,3 +284,30 @@ def test_check_response():
     with pytest.raises(NotifyError) as exc:
         check_response(502, {"ok": False, "description": "Bad Gateway"})
     assert not isinstance(exc.value, NotifyPermanentError)
+
+
+def test_telegram_html_rejected_falls_back_to_plain():
+    from fantabot.notifier import TelegramNotifier
+
+    class Resp:
+        def __init__(self, status, data):
+            self.status_code, self._data = status, data
+
+        def json(self):
+            return self._data
+
+    class Session:
+        def __init__(self):
+            self.payloads = []
+
+        def post(self, url, json, timeout):
+            self.payloads.append(dict(json))
+            if "parse_mode" in json:
+                return Resp(400, {"ok": False, "description": "Bad Request: can't parse entities: unsupported tag"})
+            return Resp(200, {"ok": True})
+
+    n = TelegramNotifier.__new__(TelegramNotifier)
+    n._session, n._url, n._timeout = Session(), "x", 1
+    n.send(1, "<b>A &amp; B</b><blockquote expandable>c</blockquote>")
+    assert [("parse_mode" in p, p["text"]) for p in n._session.payloads] == [
+        (True, "<b>A &amp; B</b><blockquote expandable>c</blockquote>"), (False, "A & Bc")]

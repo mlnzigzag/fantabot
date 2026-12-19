@@ -65,6 +65,13 @@ class TelegramNotifier:
                 data = resp.json()
             except ValueError:
                 raise NotifyError(f"risposta Telegram non valida (HTTP {resp.status_code})") from None
+            if (not data.get("ok") and "parse_mode" in payload
+                    and "can't parse entities" in (data.get("description") or "").lower()):
+                # HTML rifiutato (tag non supportato, escape sbagliato): meglio il testo semplice che niente
+                log.warning("Telegram rifiuta l'HTML (%s): reinvio in testo semplice", data.get("description"))
+                payload = {k: v for k, v in payload.items() if k != "parse_mode"}
+                payload["text"] = to_plain(text)
+                continue
             retry_after = check_response(resp.status_code, data)
             if retry_after is None:
                 return

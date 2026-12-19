@@ -102,17 +102,22 @@ def kickoff(rnd: int, first: list[Fixture]) -> str:
 
 # --------------------------------------------------------------------------- fine partita
 
-def _team_lines(fx: Fixture, items: list[Incident], render) -> list[str]:
+def _teams(fx: Fixture):
+    return ((True, fx.home), (False, fx.away))
+
+
+def _team_lines(fx: Fixture, items: list[Incident], render, prefix: str = "") -> list[str]:
+    """Una riga per squadra: "🟨 <i>Roma</i>: M. Soulé 39', E. Ndicka 63'"."""
     lines = []
-    for is_home, team in ((True, fx.home), (False, fx.away)):
+    for is_home, team in _teams(fx):
         parts = [render(i) for i in items if i.is_home == is_home]
         if parts:
-            lines.append(f"<i>{_e(team)}</i>: " + ", ".join(parts))
+            lines.append(f"{prefix}<i>{_e(team)}</i>: " + ", ".join(parts))
     return lines
 
 
-def _goal(i: Incident) -> str:
-    text = f"{_e(i.player)} {minute_str(i)}"
+def _goal_minute(i: Incident) -> str:
+    text = minute_str(i)
     if i.detail == "penalty":
         text += " (rig.)"
     elif i.detail == "own":
@@ -120,6 +125,15 @@ def _goal(i: Incident) -> str:
     if i.assist:
         text += f" (ass. {_e(i.assist)})"
     return text
+
+
+def _goal_lines(goals: list[Incident]) -> list[str]:
+    """Un marcatore per riga; più gol dello stesso giocatore sulla stessa riga, ognuno con le sue note:
+    "• L. Martínez 50', 89' (ass. N. Barella)"."""
+    by_player: dict[str | None, list[Incident]] = {}
+    for g in goals:  # già in ordine cronologico: l'ordine delle righe è quello del primo gol
+        by_player.setdefault(g.player, []).append(g)
+    return [f"• {_e(player)} " + ", ".join(_goal_minute(g) for g in gs) for player, gs in by_player.items()]
 
 
 def _card(i: Incident) -> str:
@@ -139,12 +153,14 @@ def _missed(i: Incident) -> str:
 
 
 def _sub(i: Incident) -> str:
+    """ "46' M. Koné ⇄ M. de Roon": prima chi entra, poi chi esce."""
+    when = minute_str(i)
     if i.player is None and i.player_out:
         # Uscito senza che entrasse nessuno (es. infortunio a cambi esauriti)
         why = "uscito per infortunio" if i.detail == "injury" else "uscito"
-        return f"{_e(i.player_out)} {minute_str(i)} ({why}, senza sostituto)"
-    text = f"{_e(i.player)} {minute_str(i)} (per {_e(i.player_out)}"
-    return text + (", infortunio)" if i.detail == "injury" else ")")
+        return f"{when} {_e(i.player_out)} ({why}, senza sostituto)"
+    text = f"{when} {_e(i.player)} ⇄ {_e(i.player_out)}"
+    return text + (" (infortunio)" if i.detail == "injury" else "")
 
 
 def match_report(
@@ -162,21 +178,35 @@ def match_report(
 
     out = [f"🏁 <b>{score_line(fx)}</b>", f"<i>{round_label(fx.round).capitalize()} · finale</i>"]
 
-    def section(title: str, items: list[Incident], render) -> None:
-        if items:
-            out.append("")
-            out.append(title)
-            out.extend(_team_lines(fx, items, render))
-
+    # Gol: un blocco per squadra, un marcatore per riga
     if goals:
-        section("⚽ <b>Gol</b>", goals, _goal)
+        for is_home, team in _teams(fx):
+            team_goals = [g for g in goals if g.is_home == is_home]
+            if team_goals:
+                out.extend(["", f"⚽ <b>{_e(team)}</b>"])
+                out.extend(_goal_lines(team_goals))
     else:
         out.extend(["", "⚽ Nessun gol"])
-    section("❌ <b>Rigori sbagliati</b>", missed, _missed)
-    section("🟥 <b>Espulsi</b>", reds, _card)
-    section("🟨 <b>Ammoniti</b>", yellows, _card)
-    if show_substitutions:
-        section("🔄 <b>Subentrati</b>", subs, _sub)
+
+    if missed:
+        out.extend(["", "❌ <b>Rigori sbagliati</b>"])
+        out.extend(_team_lines(fx, missed, _missed))
+
+    # Cartellini: una riga per squadra, il simbolo basta come titolo
+    card_lines = _team_lines(fx, reds, _card, "🟥 ") + _team_lines(fx, yellows, _card, "🟨 ")
+    if card_lines:
+        out.append("")
+        out.extend(card_lines)
+
+    # Cambi: in un blocco richiudibile, un cambio per riga
+    if show_substitutions and subs:
+        body = ["🔄 <b>Cambi</b>"]
+        for is_home, team in _teams(fx):
+            team_subs = [i for i in subs if i.is_home == is_home]
+            if team_subs:
+                body.append(f"<i>{_e(team)}</i>")
+                body.extend(_sub(i) for i in team_subs)
+        out.extend(["", "<blockquote expandable>" + "\n".join(body) + "</blockquote>"])
     return "\n".join(out)
 
 
@@ -203,7 +233,7 @@ def admin_alert(text: str) -> str:
     return f"⚠️ <b>FantaBot</b>\n{_e(text)}"
 
 
-_TAGS = re.compile(r"</?(b|i)>")
+_TAGS = re.compile(r"</?(b|i)>|<blockquote[^>]*>|</blockquote>")
 
 
 def to_plain(text: str) -> str:

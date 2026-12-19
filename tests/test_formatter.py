@@ -29,17 +29,21 @@ def test_match_report_sections(sample_path):
     assert "C. Kabasele 41' (aut.)" in text
     assert "C. Adams 78' (parato)" in text
     assert "P. Comuzzo 84' (doppio giallo)" in text
-    assert "F. P. Esposito 55' (per M. Thuram, infortunio)" in text
+    assert "55' F. P. Esposito ⇄ M. Thuram (infortunio)" in text
+    assert "• M. Thuram 5' (ass. F. Dimarco)" in text  # un gol per riga
+    assert "🟥 <i>Torino</i>: P. Comuzzo 84' (doppio giallo)" in text
     assert "M. Baroni" not in text  # cartellini staff nascosti di default
-    # ordine sezioni
-    order = [text.index(s) for s in ("Gol", "Rigori sbagliati", "Espulsi", "Ammoniti", "Subentrati")]
+    # ordine sezioni; i cambi in un blocco richiudibile, in fondo
+    order = [text.index(s) for s in ("⚽ <b>Inter", "⚽ <b>Torino", "Rigori sbagliati", "🟥", "🟨",
+                                     "<blockquote expandable>🔄 <b>Cambi</b>")]
     assert order == sorted(order)
+    assert text.endswith("</blockquote>")
 
 
 def test_match_report_options(sample_path):
     fx, inc = _fx_and_inc(sample_path, 2, "16285120")
     text = fmt.match_report(fx, inc, show_substitutions=False, show_staff_cards=True)
-    assert "Subentrati" not in text
+    assert "Cambi" not in text and "blockquote" not in text
     assert "M. Baroni (all.)" in text  # minuto ignoto: niente minuto, niente "pre-gara"
 
 
@@ -67,6 +71,20 @@ def test_round_end_deferred():
 
 def test_to_plain():
     assert fmt.to_plain("<b>A &amp; B</b>") == "A & B"
+    assert fmt.to_plain("<blockquote expandable><i>x</i></blockquote>") == "x"
+
+
+def test_goals_grouped_per_player():
+    fx = Fixture(1, 3, 0, "finished", "Inter", "Lecce", 3, 1)
+    inc = [
+        Incident("goal", 50, None, True, "L. Martínez", "regular", assist="N. Barella"),
+        Incident("goal", 61, None, False, "N. Krstović", "penalty"),
+        Incident("goal", 70, None, True, "M. Thuram", "regular"),
+        Incident("goal", 89, None, True, "L. Martínez", "penalty"),
+    ]
+    text = fmt.match_report(fx, inc)
+    assert "⚽ <b>Inter</b>\n• L. Martínez 50' (ass. N. Barella), 89' (rig.)\n• M. Thuram 70'" in text
+    assert "⚽ <b>Lecce</b>\n• N. Krstović 61' (rig.)" in text
 
 
 def test_sub_without_replacement():
@@ -77,7 +95,7 @@ def test_sub_without_replacement():
     assert (inc[0].player, inc[0].player_out, inc[0].detail) == (None, "D. Bîrligea", "injury")
     fx = Fixture(16285098, 12, 0, "finished", "Milan", "Frosinone", 5, 1)
     text = fmt.match_report(fx, inc)
-    assert "D. Bîrligea 82' (uscito per infortunio, senza sostituto)" in text
+    assert "82' D. Bîrligea (uscito per infortunio, senza sostituto)" in text
     assert "?" not in text
 
 
@@ -93,5 +111,5 @@ def test_bench_card_sofascore():
     assert [(c.player, c.bench, c.staff) for c in inc] == [("P. Almqvist", False, False), ("A. Bernabé", True, False)]
     fx = Fixture(16285133, 16, 0, "finished", "Sassuolo", "Parma", 4, 1)
     text = fmt.match_report(fx, inc)  # SHOW_STAFF_CARDS=false: il giocatore in panchina si vede comunque
-    assert "<i>Parma</i>: P. Almqvist 29', A. Bernabé (dalla panchina)" in text
+    assert "🟨 <i>Parma</i>: P. Almqvist 29', A. Bernabé (dalla panchina)" in text
     assert "pre-gara" not in text
