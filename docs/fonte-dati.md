@@ -60,7 +60,7 @@ Negli autogol `isHome` indica la squadra che **beneficia** del gol (verificato s
 
 ### Formazioni
 
-`home` e `away`, verificati il 20/12/2026 sulle giornate 15–17:
+`home` e `away`, verificati il 20/12/2026 sulle giornate 15–17 (top e flop della 16ª controllati con `preview-round`):
 
 | Campo | `Lineups` / `TeamLineup` | Note |
 |---|---|---|
@@ -159,7 +159,7 @@ Raggruppati per tempo (`Incs["1"]`, `Incs["2"]`). Un gol con assist è un gruppo
 | `Ps[]` | giocatori: `Fn`, `Ln`, `Pos` (1 portiere, 2 difensore, 3 centrocampista, 4 attaccante, 10 allenatore). Prima dell'ufficialità contiene **solo l'allenatore** |
 | `Ps[].Fp` | `"linea:posto"`, solo per i titolari: dà l'ordine dello schieramento |
 | `Fo[]` | modulo, es. `[3, 5, 2]` |
-| `IS[]` | indisponibili: `Rs` motivo (`"Thigh injury"`, `"Unknown"`), `Rt` 4 infortunio; `Rt` 2 trattato come squalifica (da confermare) |
+| `IS[]` | indisponibili: `Rs` motivo (`"Thigh injury"`, `"Unknown"`), `Rt` 4 infortunio o malattia, `Rt` 2 squalifica (`"Yellow card accumulation suspension"`) |
 
 LiveScore **non ha voti**: con LiveScore il fantavoto non si calcola.
 

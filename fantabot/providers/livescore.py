@@ -45,8 +45,8 @@ POS_COACH = 10  # PosA dell'allenatore (Gasperini, Abate)
 # Formazioni (Lu[].Ps): Pos 1-4 = portiere, difensore, centrocampista, attaccante; Fp "linea:posto"
 # solo per i titolari. Prima dell'ufficialità Ps contiene solo l'allenatore.
 _POSITIONS = {1: "G", 2: "D", 3: "M", 4: "F"}
-# Indisponibili (Lu[].IS): Rt 4 = infortunio (Rs: "Thigh injury", "Unknown", ...). Rt 2 visto su
-# Fiorentina–Bologna (17ª) dove SofaScore dava una squalifica: trattato come squalifica.
+# Indisponibili (Lu[].IS): Rt 4 = infortunio o malattia (Rs: "Thigh injury", "Illness", "Unknown"),
+# Rt 2 = squalifica (Rs: "Yellow card accumulation suspension", Pobega in Fiorentina–Bologna, 16ª).
 IS_INJURY = 4
 IS_SUSPENSION = 2
 _GOALS = {IT_GOAL: "regular", IT_PENALTY_GOAL: "penalty", IT_OWN_GOAL: "own"}
