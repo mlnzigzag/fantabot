@@ -71,7 +71,7 @@ Un countdown che cadrebbe prima di `MORNING_TIME` non viene inviato.
 
 Il resoconto arriva quindi tra `FT_PUBLISH_DELAY` e `FT_PUBLISH_DELAY + POLL_INTERVAL` minuti dopo il fischio finale.
 
-**Richieste a SofaScore**, ordine di grandezza per un giorno con 4 fasce orarie: 8 per gli aggiornamenti del calendario, 4–6 controlli per fascia e 1 richiesta di incidenti per partita. In tutto 30–40 richieste al giorno.
+**Richieste a SofaScore**, ordine di grandezza per un giorno con 4 fasce orarie: 8 per gli aggiornamenti del calendario, 4–6 controlli per fascia e 1 richiesta di incidenti per partita. In tutto 30–40 richieste al giorno, più quelle per formazioni, indisponibili (1 per partita al mattino) e top e flop (2 per partita a fine giornata).
 
 ## Contenuto dei messaggi
 
@@ -80,6 +80,46 @@ Il resoconto arriva quindi tra `FT_PUBLISH_DELAY` e `FT_PUBLISH_DELAY + POLL_INT
 | `SHOW_SUBSTITUTIONS` | `true` | Mostra il riquadro dei cambi. |
 | `SHOW_STAFF_CARDS` | `false` | Mostra i cartellini ad allenatori e staff, segnati con "(all.)". |
 | `PLAYER_NAMES` | `short` | `short` → "N. Zaniolo", `full` → "Nicolò Zaniolo". |
+| `SHOW_SOURCE` | `true` | Riga in monospace in fondo ai messaggi con la fonte dei dati: `Fonte: SofaScore` o `Fonte: LiveScore`. |
+| `SHOW_ABSENTEES` | `true` | Squalificati e infortunati per squadra nel messaggio del mattino. |
+
+## Formazioni ufficiali
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `SHOW_LINEUPS` | `true` | Invia le formazioni ufficiali, un messaggio per partita. |
+| `LINEUPS_DEADLINE` | `30` | Termine invio formazioni, in minuti prima della **prima** partita della giornata. Si inviano solo le formazioni pubblicate prima del termine: in pratica quelle delle partite d'apertura. |
+
+Le formazioni escono circa 60 minuti prima di ogni partita. Il bot le controlla ogni 3 minuti, da 90 minuti prima del calcio d'inizio fino al termine: 10–15 richieste per partita d'apertura.
+
+## Top e flop
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `TOP_FLOP_COUNT` | `3` | Giocatori per lista nel messaggio di fine giornata. `0` disattiva. |
+| `BONUS_MALUS` | vuoto | Valori dei bonus/malus da cambiare, es. `gol=3,assist=0.5`. Le voci non indicate restano al default. |
+
+La classifica è per **fantavoto** = voto SofaScore + bonus/malus. Default:
+
+| Voce | Valore | Note |
+|---|---|---|
+| `gol` | +3 | anche su rigore |
+| `assist` | +1 | |
+| `ammonizione` | −0.5 | |
+| `espulsione` | −1 | rosso diretto o doppio giallo; assorbe l'ammonizione |
+| `autogol` | −2 | |
+| `rigore_sbagliato` | −3 | |
+| `rigore_parato` | +3 | al portiere |
+| `gol_subito` | −1 | al portiere, per ogni gol subito mentre era in campo |
+| `porta_inviolata` | +1 | al portiere rimasto in campo tutta la partita senza subire gol |
+
+Entrano in classifica solo i giocatori con un voto SofaScore (SofaScore non vota chi gioca pochi minuti). LiveScore non ha voti: se a fine giornata SofaScore non risponde, il bot aspetta fino a 30 minuti e poi manda la fine giornata senza top e flop. Servono 2 richieste per partita.
+
+## Admin
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `ADMIN_SUMMARY` | `true` | A fine giornata manda a `ADMIN_CHAT_ID` un riepilogo di servizio dall'ultimo riepilogo: messaggi inviati, uso di LiveScore, errori della fonte e di Telegram, chat non raggiungibili, aggiornamenti, riavvii. |
 
 ## Modifiche a caldo
 

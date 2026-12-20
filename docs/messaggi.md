@@ -2,28 +2,42 @@
 
 Esempi reali generati dalla modalità replay con il campione dei test (`python -m fantabot replay tests/data/round_sample.json`) e la configurazione di default. Su Telegram titoli e nomi delle squadre sono in **grassetto** e le squadre nelle righe dei cartellini in *corsivo*. I cambi sono in un riquadro richiudibile: chiuso mostra le prime righe, si apre con un tocco.
 
-Le righe `──── [...] ────` sono aggiunte dal replay: indicano l'ora simulata d'invio e la chat, e non fanno parte del messaggio.
+Le righe `──── [...] ────` sono aggiunte dal replay: indicano l'ora simulata d'invio e la chat, e non fanno parte del messaggio. Nel campione voti e formazioni sono ridotti e inventati; gli indisponibili di Inter–Torino sono reali. L'ultima riga di ogni messaggio (`Fonte: ...`) su Telegram è in monospace.
 
 ```
 ──── [ven 11/12 07:30] chat 0 ────
 📅 Oggi inizia la 15ª giornata
 Prima partita: Udinese – Frosinone alle 20:45
 
+🩹 Indisponibili (⛔ squalificati, 🚑 infortunati)
+Inter: 🚑 C. Augusto, H. Çalhanoğlu, P. Zieliński
+Torino: ⛔ R. Rodríguez · 🚑 A. Cacciamani, R. Belghali
+
+Fonte: SofaScore
+
 ──── [ven 11/12 18:45] chat 0 ────
 ⏰ Tra 2 ore inizia la 15ª giornata
 Prima partita: Udinese – Frosinone alle 20:45
+
+Fonte: SofaScore
 
 ──── [ven 11/12 19:45] chat 0 ────
 ⏰ Tra 1 ora inizia la 15ª giornata
 Prima partita: Udinese – Frosinone alle 20:45
 
+Fonte: SofaScore
+
 ──── [ven 11/12 20:10] chat 0 ────
 ⏰ Tra 35 minuti inizia la 15ª giornata
 Prima partita: Udinese – Frosinone alle 20:45
 
+Fonte: SofaScore
+
 ──── [ven 11/12 20:45] chat 0 ────
 🟢 15ª giornata iniziata!
 In campo: Udinese – Frosinone
+
+Fonte: SofaScore
 
 ──── [ven 11/12 22:48] chat 0 ────
 🏁 Udinese 2–3 Frosinone
@@ -54,6 +68,8 @@ Frosinone
 90+5' F. Grillitsch ⇄ F. Ghedjemis
 90+5' G. Calvani ⇄ R. Schmid
 
+Fonte: SofaScore
+
 ──── [dom 13/12 14:33] chat 0 ────
 🏁 Lazio 2–1 Roma
 15ª giornata · finale
@@ -66,6 +82,8 @@ Frosinone
 • A. Dovbyk 20'
 
 🟥 Roma: R. Kolo Muani 5'
+
+Fonte: SofaScore
 
 ──── [dom 13/12 17:03] chat 0 ────
 🏁 Inter 3–3 Torino
@@ -91,6 +109,8 @@ Torino: C. Adams 78' (parato)
 Inter
 55' F. P. Esposito ⇄ M. Thuram (infortunio)
 
+Fonte: SofaScore
+
 ──── [dom 13/12 17:03] chat 0 ────
 🏁 15ª giornata terminata
 
@@ -98,8 +118,50 @@ Udinese 2–3 Frosinone
 Lazio 2–1 Roma
 Inter 3–3 Torino
 
+🔝 Top (fantavoto · voto SofaScore · bonus/malus)
+1. F. Ghedjemis (Frosinone) 12,1 · voto 8,1 · ⚽ 🅰️
+2. L. Martínez (Inter) 10,7 · voto 7,7 · ⚽
+3. M. Zaccagni (Lazio) 10,6 · voto 7,6 · ⚽
+
+🔻 Flop
+1. M. Okoye (Udinese) 2,9 · voto 5,9 · 3 gol subiti
+2. J. Martínez (Inter) 3,1 · voto 6,1 · 3 gol subiti
+3. C. Kabasele (Inter) 3,6 · voto 5,6 · autogol
+
 ⏳ Da recuperare
 Juventus – Monza (rinviata)
+
+Fonte: SofaScore
+```
+
+Le formazioni ufficiali non compaiono nel replay (il campione non le ha prima del calcio d'inizio). Un esempio, con i dati di Inter–Torino:
+
+```
+📋 Formazioni ufficiali
+Inter – Torino · ore 15:00
+
+Inter (3-5-2)
+J. Martínez; B. Pavard, J. Stones, M. Akanji; …
+
+Torino (3-5-2)
+L. Perri; S. Coco, A. Ismajli, …
+
+Fonte: SofaScore
+```
+
+Il riepilogo di servizio che arriva all'admin a fine giornata:
+
+```
+📊 FantaBot · riepilogo 16ª giornata
+dal lun 14/12 23:05 al dom 20/12 22:50
+
+✉️ Messaggi inviati: 17
+🔁 LiveScore usato 1 volta, per 18 minuti in tutto
+⚠️ Errori di SofaScore: 2
+⬆️ Aggiornato da 0.2.4 a 0.3.0 (gio 17/12 10:05)
+🔄 Avvii del servizio: 1
+
+Fonte: SofaScore
 ```
 
 ## Regole di composizione
@@ -107,6 +169,8 @@ Juventus – Monza (rinviata)
 **Prima del calcio d'inizio**
 - Se più partite iniziano insieme come prime della giornata, il messaggio le elenca tutte: "Prime partite: A – B, C – D alle 15:00".
 - Le durate sono scritte in italiano: "2 ore", "1 ora", "35 minuti", "1 ora e 30 minuti".
+- **Indisponibili** (messaggio del mattino): riquadro richiudibile, una riga per squadra con ⛔ squalificati e 🚑 infortunati, nell'ordine delle partite. Le assenze per scelta del club o motivi ignoti non compaiono, e nemmeno i giocatori in dubbio. Per le partite dei giorni successivi l'elenco può non essere ancora completo. Si disattiva con `SHOW_ABSENTEES=false`.
+- **Formazioni ufficiali**: un messaggio per partita appena SofaScore le pubblica (circa 60 minuti prima), solo se prima del termine invio formazioni (`LINEUPS_DEADLINE`, 30 minuti prima della prima partita della giornata). Titolari divisi per reparto secondo il modulo: portiere; difesa; centrocampo; attacco.
 
 **Resoconto di fine partita**, blocchi in quest'ordine. I blocchi vuoti non compaiono, tranne i gol: se non ce ne sono, il messaggio dice "⚽ Nessun gol".
 
@@ -127,7 +191,12 @@ Juventus – Monza (rinviata)
 
 **Fine giornata**
 - Risultati di tutte le partite giocate nel weekend della giornata.
+- **Top e flop**: i 3 fantavoti più alti e i 3 più bassi della giornata (`TOP_FLOP_COUNT`). Riga: posizione, giocatore (squadra), **fantavoto**, voto SofaScore, bonus/malus: ⚽ gol, 🅰️ assist, 🟨 ammonizione, 🟥 espulsione, "autogol", "❌ rig. sbagliato", "🧤 rig. parato", "N gol subiti", "porta inviolata". A parità di fantavoto conta il voto. Valori in [configurazione.md](configurazione.md#top-e-flop). Se i voti SofaScore non sono disponibili la sezione non compare.
 - "Da recuperare": partite rinviate o annullate, e recuperi già fissati con la loro data ("recupero 14/01 alle 18:30").
+
+**Riga della fonte**: in fondo a ogni messaggio, in monospace, `Fonte: SofaScore` o `Fonte: LiveScore`. Si disattiva con `SHOW_SOURCE=false`.
+
+**Riepilogo per l'admin** (`ADMIN_CHAT_ID`, `ADMIN_SUMMARY`): a fine giornata, dal riepilogo precedente. Righe sempre presenti: messaggi inviati e uso di LiveScore. Le altre solo se è successo qualcosa: errori di SofaScore, fonte dati non disponibile, invii falliti, chat non raggiungibili, errori imprevisti, aggiornamenti, avvii del servizio.
 
 **Avvisi all'admin** (`ADMIN_CHAT_ID`):
 - `⚠️ FantaBot — Aggiornato da 0.2.0 a 0.2.1.` all'avvio dopo un aggiornamento;

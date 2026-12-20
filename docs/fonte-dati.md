@@ -21,6 +21,7 @@ Base URL: `https://www.sofascore.com/api/v1`
 | `/unique-tournament/23/season/{s}/rounds` | `currentRound.round` = giornata corrente. |
 | `/unique-tournament/23/season/{s}/events/round/{n}` | Le 10 partite della giornata, con stato e risultato. |
 | `/event/{id}/incidents` | Gol, cartellini, rigori, cambi, VAR, fine tempi. |
+| `/event/{id}/lineups` | Formazioni (probabili, poi ufficiali), voti e statistiche, indisponibili. |
 
 ### Evento (partita)
 
@@ -56,6 +57,23 @@ Arrivano in ordine **cronologico inverso**: il bot li riordina.
 Questa mappatura è stata verificata il 19/12/2026 sugli incidenti reali delle giornate 13–15 della Serie A 26/27.
 
 Negli autogol `isHome` indica la squadra che **beneficia** del gol (verificato su Milan–Frosinone, 12ª giornata: autogol di Calvani con `isHome: true`).
+
+### Formazioni
+
+`home` e `away`, verificati il 20/12/2026 sulle giornate 15–17:
+
+| Campo | `Lineups` / `TeamLineup` | Note |
+|---|---|---|
+| `confirmed` | `confirmed` | `false` prima dell'ufficialità: i giocatori sono quelli **probabili** e il bot non li invia |
+| `formation` | `formation` | es. `"3-5-2"` |
+| `players[]` | `players` | nell'ordine dello schieramento: portiere, poi reparto per reparto |
+| `players[].position` | `position` | `G`, `D`, `M`, `F` |
+| `players[].substitute` | `substitute` | panchina |
+| `players[].statistics.rating` | `rating` | solo a partita giocata; assente per chi ha giocato pochi minuti |
+| `statistics.minutesPlayed`, `goalsConceded`, `penaltySave` | `minutes`, `goals_conceded`, `penalty_saves` | usati per il fantavoto del portiere |
+| `missingPlayers[]` | `missing` | `type: "missing"`; `reason`: 1 infortunio, 11 squalifica per somma di ammonizioni, 4 scelta del club (non mostrato); `description` es. `"Thigh Injury"`, `"yellow_card_accumulation_suspension"` |
+
+Gli indisponibili ci sono già giorni prima della partita, anche quando le formazioni non sono ufficiali.
 
 ## Provare a mano
 
@@ -132,6 +150,19 @@ Raggruppati per tempo (`Incs["1"]`, `Incs["2"]`). Un gol con assist è un gruppo
 | 62 | ignorato | gol annullato dal VAR (`IR: "no_goal"`) |
 | `Subs`: 5 / 4 | sub | 5 entra, 4 esce, collegati da `IDo` |
 
+### Formazioni
+
+`/lineups/soccer/{id}`: `Lu[]` con `Tnb` 1 casa, 2 trasferta.
+
+| Campo | Note |
+|---|---|
+| `Ps[]` | giocatori: `Fn`, `Ln`, `Pos` (1 portiere, 2 difensore, 3 centrocampista, 4 attaccante, 10 allenatore). Prima dell'ufficialità contiene **solo l'allenatore** |
+| `Ps[].Fp` | `"linea:posto"`, solo per i titolari: dà l'ordine dello schieramento |
+| `Fo[]` | modulo, es. `[3, 5, 2]` |
+| `IS[]` | indisponibili: `Rs` motivo (`"Thigh injury"`, `"Unknown"`), `Rt` 4 infortunio; `Rt` 2 trattato come squalifica (da confermare) |
+
+LiveScore **non ha voti**: con LiveScore il fantavoto non si calcola.
+
 La squadra di un gol si ricava dalla variazione del punteggio `Sc`, quindi anche gli autogol finiscono sotto la squadra che ne beneficia. I codici non riconosciuti finiscono nel log (`incidente con codice IT ... ignorato`).
 
 Differenze verificate con SofaScore il 19/12/2026 (Frosinone–Lazio, Inter–Torino): stessi marcatori, minuti, cartellini e cambi. LiveScore però a volte **non riporta l'assist** (Inter–Torino: Adams 8' e Barella 14') non distingue i cambi per infortunio e non dice se un rigore sbagliato è stato parato o è finito fuori.
@@ -147,13 +178,17 @@ Gli id di `check --source livescore` devono coincidere con quelli di `check`. Un
 
 ## Aggiungere un'altra fonte
 
-Una fonte è una classe con tre metodi (vedi `providers/base.py`):
+Una fonte è una classe con questi metodi (vedi `providers/base.py`):
 
 ```python
 class MiaFonte:
+    name = "MiaFonte"  # compare nella riga "Fonte: ..." dei messaggi
     def current_round(self) -> int: ...
     def round_fixtures(self, rnd: int) -> list[Fixture]: ...
     def incidents(self, event_id: int) -> list[Incident]: ...
+    def lineups(self, event_id: int) -> Lineups | None: ...  # facoltativo: formazioni, voti, indisponibili
 ```
+
+Senza `lineups` il bot funziona lo stesso, senza formazioni, indisponibili e top e flop.
 
 Errori di rete e blocchi devono sollevare `ProviderError` o `ProviderBlocked`. Per usarla come riserva serve anche `find_event_id(home, away)`, come in `LiveScoreProvider`, e va collegata in `__main__.py::_provider`.

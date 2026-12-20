@@ -1,7 +1,7 @@
 """Modelli di dominio, indipendenti dalla fonte dati."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 FINISHED = "finished"
@@ -66,3 +66,48 @@ class Incident:
     def sort_key(self) -> tuple[int, int]:
         # Minuto ignoto: in fondo alla lista
         return (self.minute if self.minute_known else 999, self.added or 0)
+
+
+@dataclass
+class LineupPlayer:
+    """Giocatore in distinta. Le statistiche ci sono solo a partita iniziata, e solo su SofaScore."""
+
+    name: str
+    position: str = ""  # G | D | M | F, "" se ignota
+    substitute: bool = False
+    rating: float | None = None  # voto SofaScore; None se non ha giocato abbastanza o fonte senza voti
+    minutes: int | None = None
+    goals_conceded: int = 0
+    penalty_saves: int = 0
+
+
+@dataclass
+class Absent:
+    """Giocatore indisponibile. kind: "injury" | "suspension" | "other" (es. scelta del club)."""
+
+    name: str
+    kind: str
+    detail: str = ""
+
+
+@dataclass
+class TeamLineup:
+    formation: str | None = None  # es. "3-5-2"
+    players: list[LineupPlayer] = field(default_factory=list)
+    missing: list[Absent] = field(default_factory=list)
+
+    @property
+    def starters(self) -> list[LineupPlayer]:
+        return [p for p in self.players if not p.substitute]
+
+
+@dataclass
+class Lineups:
+    """Distinte di una partita. confirmed: formazioni ufficiali (prima sono quelle probabili, o nessuna)."""
+
+    confirmed: bool
+    home: TeamLineup
+    away: TeamLineup
+
+    def side(self, is_home: bool) -> TeamLineup:
+        return self.home if is_home else self.away

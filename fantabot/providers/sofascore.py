@@ -9,13 +9,14 @@ Endpoint usati (base https://www.sofascore.com/api/v1):
   /unique-tournament/{t}/season/{s}/rounds             -> giornata corrente
   /unique-tournament/{t}/season/{s}/events/round/{n}   -> partite di una giornata
   /event/{id}/incidents                                -> gol, cartellini, cambi, ...
+  /event/{id}/lineups                                  -> formazioni, voti, indisponibili
 """
 from __future__ import annotations
 
 import logging
 from typing import Any
 
-from ..models import Fixture, Incident
+from ..models import Absent, Fixture, Incident, LineupPlayer, Lineups, TeamLineup
 from .base import ProviderBlocked, ProviderError
 
 log = logging.getLogger(__name__)
@@ -132,9 +133,68 @@ def parse_incidents(raw: list[dict[str, Any]], names: str = "short") -> list[Inc
     return out
 
 
+# Indisponibili: reason 1 = infortunio, 11 = squalifica per somma di ammonizioni, 4 = scelta del club
+# (verificati sulla 15ª-17ª giornata 26/27). Le squalifiche si riconoscono anche dalla descrizione.
+MISSING_INJURY = {1}
+MISSING_SUSPENSION = {11}
+
+
+def _absent_kind(reason: Any, description: str) -> str:
+    desc = description.lower()
+    if reason in MISSING_SUSPENSION or "suspen" in desc or "card" in desc:
+        return "suspension"
+    if reason in MISSING_INJURY or "injur" in desc:
+        return "injury"
+    return "other"
+
+
+def _num(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_team_lineup(side: dict[str, Any] | None, names: str = "short") -> TeamLineup:
+    side = side or {}
+    players = []
+    for p in side.get("players") or []:
+        person = p.get("player") or {}
+        stats = p.get("statistics") or {}
+        rating = stats.get("rating")
+        players.append(LineupPlayer(
+            name=_person_name(person, names) or "?",
+            position=str(p.get("position") or person.get("position") or ""),
+            substitute=bool(p.get("substitute")),
+            rating=float(rating) if rating is not None else None,
+            minutes=_num(stats["minutesPlayed"]) if "minutesPlayed" in stats else None,
+            goals_conceded=_num(stats.get("goalsConceded")),
+            penalty_saves=_num(stats.get("penaltySave")),
+        ))
+    missing = []
+    for m in side.get("missingPlayers") or []:
+        if m.get("type", "missing") != "missing":  # es. "doubtful": in dubbio, non indisponibile
+            continue
+        description = str(m.get("description") or "")
+        missing.append(Absent(_person_name(m.get("player"), names) or "?",
+                              _absent_kind(m.get("reason"), description), description))
+    return TeamLineup(formation=side.get("formation") or None, players=players, missing=missing)
+
+
+def parse_lineups(raw: dict[str, Any] | None, names: str = "short") -> Lineups | None:
+    """Formazioni SofaScore. Prima dell'ufficialità (confirmed=false) i giocatori sono quelli probabili."""
+    if not raw:
+        return None
+    return Lineups(confirmed=bool(raw.get("confirmed")),
+                   home=parse_team_lineup(raw.get("home"), names),
+                   away=parse_team_lineup(raw.get("away"), names))
+
+
 # --------------------------------------------------------------------------- client
 
 class SofaScoreProvider:
+    name = "SofaScore"
+
     def __init__(
         self,
         tournament_id: int = 23,
@@ -221,6 +281,16 @@ class SofaScoreProvider:
             return [parse_event(e) for e in events]
         except (KeyError, TypeError, ValueError) as exc:
             raise ProviderError(f"formato partite inatteso (giornata {rnd}): {exc!r}") from exc
+
+    def raw_lineups(self, event_id: int) -> dict | None:
+        return self._get(f"/event/{event_id}/lineups")
+
+    def lineups(self, event_id: int) -> Lineups | None:
+        raw = self.raw_lineups(event_id)
+        try:
+            return parse_lineups(raw, self._names)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ProviderError(f"formato formazioni inatteso (evento {event_id}): {exc!r}") from exc
 
     def incidents(self, event_id: int) -> list[Incident]:
         raw = self.raw_incidents(event_id)

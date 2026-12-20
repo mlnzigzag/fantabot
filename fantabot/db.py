@@ -5,6 +5,7 @@ Tabelle:
   fixtures       partite viste dal bot, con stato e istante di fine rilevato
   notifications  messaggi già inviati (o saltati) per chat: garantisce zero doppioni
   meta           chiave/valore (es. ultimo aggiornamento calendario)
+  events         fatti di servizio per il riepilogo all'admin (errori, uso della riserva, avvii)
 """
 from __future__ import annotations
 
@@ -46,6 +47,12 @@ CREATE TABLE IF NOT EXISTS meta (
     k  TEXT PRIMARY KEY,
     v  TEXT
 );
+CREATE TABLE IF NOT EXISTS events (
+    at      INTEGER NOT NULL,
+    kind    TEXT    NOT NULL,
+    detail  TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_events_at ON events(at);
 """
 
 _UNPLAYED_SQL = ",".join(f"'{s}'" for s in sorted(UNPLAYED))
@@ -210,6 +217,10 @@ class DB:
         r = self.conn.execute("SELECT status FROM notifications WHERE chat_id = ? AND key = ?", (chat_id, key)).fetchone()
         return r["status"] if r else None
 
+    def notif_at(self, chat_id: int, key: str) -> int | None:
+        r = self.conn.execute("SELECT at FROM notifications WHERE chat_id = ? AND key = ?", (chat_id, key)).fetchone()
+        return r["at"] if r else None
+
     def mark(self, chat_id: int, key: str, status: str, now: int) -> None:
         with self.conn:
             self.conn.execute(
@@ -221,6 +232,27 @@ class DB:
         if chat_id is None:
             return list(self.conn.execute("SELECT * FROM notifications ORDER BY at, rowid"))
         return list(self.conn.execute("SELECT * FROM notifications WHERE chat_id = ? ORDER BY at, rowid", (chat_id,)))
+
+    def sent_between(self, ts_from: int, ts_to: int, exclude_chat: int | None = None) -> dict[str, int]:
+        """Conteggio dei messaggi per stato ('sent', 'skipped') nell'intervallo."""
+        rows = self.conn.execute(
+            "SELECT status, COUNT(*) AS n FROM notifications WHERE at > ? AND at <= ? AND chat_id IS NOT ? "
+            "GROUP BY status", (ts_from, ts_to, exclude_chat))
+        return {r["status"]: r["n"] for r in rows}
+
+    # ------------------------------------------------------------------ events
+    def log_event(self, at: int, kind: str, detail: str = "") -> None:
+        with self.conn:
+            self.conn.execute("INSERT INTO events(at, kind, detail) VALUES (?,?,?)", (int(at), kind, detail[:500]))
+
+    def events_between(self, ts_from: int, ts_to: int) -> list[sqlite3.Row]:
+        return list(self.conn.execute(
+            "SELECT * FROM events WHERE at > ? AND at <= ? ORDER BY at, rowid", (ts_from, ts_to)))
+
+    def last_event(self, kind: str, before: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM events WHERE kind = ? AND at <= ? ORDER BY at DESC, rowid DESC LIMIT 1", (kind, before)
+        ).fetchone()
 
     # ------------------------------------------------------------------ meta
     def meta_get(self, key: str) -> str | None:

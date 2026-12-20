@@ -4,11 +4,15 @@ Bot Telegram per gruppi di fantacalcio: segue la giornata di **Serie A** e avvis
 
 | Quando | Messaggio |
 |---|---|
-| Mattino del giorno della prima partita (07:30) | 📅 la giornata inizia oggi, con la prima partita e l'orario |
+| Mattino del giorno della prima partita (07:30) | 📅 la giornata inizia oggi, con la prima partita, l'orario e gli indisponibili (squalificati e infortunati) per squadra |
 | 2 ore, 1 ora, 35 minuti prima | ⏰ countdown al primo calcio d'inizio |
+| Appena pubblicate, se prima del termine invio formazioni (30 minuti prima della prima partita) | 📋 formazioni ufficiali |
 | Primo calcio d'inizio | 🟢 giornata iniziata |
-| Fine di ogni partita (+7 minuti) | 🏁 risultato, marcatori con assist, rigori sbagliati, espulsi, ammoniti, subentrati |
-| Fine dell'ultima partita | 🏁 giornata terminata, riepilogo risultati e partite da recuperare |
+| Fine di ogni partita (+7 minuti) | 🏁 risultato, marcatori con assist, rigori sbagliati, cartellini, cambi |
+| Fine dell'ultima partita | 🏁 giornata terminata: risultati, top e flop per fantavoto (voto SofaScore + bonus/malus), partite da recuperare |
+| Fine giornata, in privato all'admin | 📊 riepilogo di servizio: messaggi, uso di LiveScore, errori, aggiornamenti |
+
+In fondo a ogni messaggio una riga in monospace dice da quale fonte arrivano i dati (`Fonte: SofaScore` o `Fonte: LiveScore`).
 
 Orari e intervalli sono configurabili. Esempi completi in [docs/messaggi.md](docs/messaggi.md).
 
@@ -46,7 +50,8 @@ python -m fantabot run           # avvio
 | `test-telegram` | invia un messaggio di prova a tutte le chat configurate (e all'admin) |
 | `notify-admin TESTO` | invia un avviso a `ADMIN_CHAT_ID` (usato dall'aggiornamento automatico) |
 | `preview ID [--round N] [--source livescore]` | stampa il resoconto di una partita reale senza inviarlo |
-| `record N` | salva la giornata N (partite e incidenti) in `DATA_DIR/replay/` |
+| `preview-round [--round N] [--source livescore]` | stampa indisponibili, formazioni ufficiali già uscite e fine giornata con top e flop, senza inviarli |
+| `record N` | salva la giornata N (partite, incidenti e formazioni) in `DATA_DIR/replay/` |
 | `replay FILE [--telegram] [--speed X]` | riproduce una giornata salvata con orologio simulato |
 
 Opzione globale: `--env PERCORSO` per usare un file di configurazione diverso da `.env`.

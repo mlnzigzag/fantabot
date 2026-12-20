@@ -102,6 +102,16 @@ class Config:
     show_substitutions: bool
     show_staff_cards: bool
     player_names: str  # "short" (N. Zaniolo) oppure "full" (Nicolò Zaniolo)
+    show_source: bool  # riga "Fonte: ..." in fondo ai messaggi
+    show_absentees: bool  # infortunati e squalificati nel messaggio del mattino
+    # Formazioni ufficiali: inviate solo se pubblicate prima del termine (minuti prima della prima partita)
+    show_lineups: bool
+    lineups_deadline: int
+    # Top e flop a fine giornata
+    top_flop_count: int  # 0 = disattivato
+    bonus: dict
+    # Riepilogo per l'admin a fine giornata
+    admin_summary: bool
 
 
 def load_config(env_file: str | None = ".env", require_telegram: bool = True) -> Config:
@@ -147,6 +157,13 @@ def load_config(env_file: str | None = ".env", require_telegram: bool = True) ->
     if fallback not in {"livescore", "none"}:
         raise ConfigError(f"FALLBACK_SOURCE deve essere 'livescore' o 'none', trovato {fallback!r}")
 
+    from .fantavoto import parse_bonus
+
+    try:
+        bonus = parse_bonus(_get("BONUS_MALUS"))
+    except ValueError as exc:
+        raise ConfigError(f"BONUS_MALUS: {exc}") from None
+
     return Config(
         telegram_token=token,
         chat_ids=chat_ids,
@@ -173,4 +190,11 @@ def load_config(env_file: str | None = ".env", require_telegram: bool = True) ->
         show_substitutions=_bool("SHOW_SUBSTITUTIONS", True),
         show_staff_cards=_bool("SHOW_STAFF_CARDS", False),
         player_names=player_names,
+        show_source=_bool("SHOW_SOURCE", True),
+        show_absentees=_bool("SHOW_ABSENTEES", True),
+        show_lineups=_bool("SHOW_LINEUPS", True),
+        lineups_deadline=max(0, _int("LINEUPS_DEADLINE", 30)),
+        top_flop_count=max(0, _int("TOP_FLOP_COUNT", 3)),
+        bonus=bonus,
+        admin_summary=_bool("ADMIN_SUMMARY", True),
     )

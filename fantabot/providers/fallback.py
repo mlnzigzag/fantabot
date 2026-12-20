@@ -17,7 +17,7 @@ import logging
 from dataclasses import replace
 from typing import Callable
 
-from ..models import Fixture, Incident
+from ..models import Fixture, Incident, Lineups
 from .base import Provider, ProviderError
 from .livescore import team_key
 
@@ -49,6 +49,7 @@ class FallbackProvider:
         self._failures = 0
         self._primary_paused_until = 0
         self._alerted = False
+        self.last_source = secondary_name if force_secondary else primary_name
 
     @property
     def using_secondary(self) -> bool:
@@ -63,14 +64,25 @@ class FallbackProvider:
             except ProviderError as exc:
                 self._primary_failed(now, exc)
             else:
-                self._primary_ok()
+                self._primary_ok(now)
+                self.last_source = self.primary_name
                 return result
         try:
-            return secondary_call()
+            result = secondary_call()
+            self.last_source = self.secondary_name
+            return result
         except ProviderError as exc:
             raise ProviderError(f"{self.primary_name} e {self.secondary_name} non disponibili: {exc}") from exc
 
+    def _event(self, now: int, kind: str, detail: str = "") -> None:
+        log_event = getattr(self.db, "log_event", None)
+        if log_event:
+            log_event(now, kind, detail)
+
     def _primary_failed(self, now: int, exc: Exception) -> None:
+        if not self._failures:
+            self._event(now, "fallback_start", str(exc))
+        self._event(now, "primary_error", str(exc))
         self._failures += 1
         pause = min(60 * 2 ** (self._failures - 1), MAX_PAUSE)
         self._primary_paused_until = now + pause
@@ -80,9 +92,10 @@ class FallbackProvider:
             self._alerted = True
             self._notify(f"{self.primary_name} non risponde ({exc}). Uso {self.secondary_name}.")
 
-    def _primary_ok(self) -> None:
+    def _primary_ok(self, now: int) -> None:
         if self._failures:
             log.info("%s di nuovo raggiungibile", self.primary_name)
+            self._event(now, "fallback_end")
         if self._alerted:
             self._notify(f"{self.primary_name} di nuovo raggiungibile, torno a usarlo.")
         self._failures = 0
@@ -148,8 +161,16 @@ class FallbackProvider:
 
         return self._run(primary, lambda: self._map_secondary(self.secondary.round_fixtures(rnd)))
 
+    def lineups(self, event_id: int) -> Lineups | None:
+        if event_id < 0:
+            self.last_source = self.secondary_name
+            return self.secondary.lineups(-event_id)
+        return self._run(lambda: self.primary.lineups(event_id),
+                         lambda: self.secondary.lineups(self._secondary_event_id(event_id)))
+
     def incidents(self, event_id: int) -> list[Incident]:
         if event_id < 0:  # partita vista solo dalla riserva
+            self.last_source = self.secondary_name
             return self.secondary.incidents(-event_id)
         return self._run(lambda: self.primary.incidents(event_id),
                          lambda: self.secondary.incidents(self._secondary_event_id(event_id)))

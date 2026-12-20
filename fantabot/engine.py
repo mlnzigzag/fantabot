@@ -5,6 +5,10 @@ Ogni tick:
   2. controlla lo stato delle partite in corso (ogni POLL_INTERVAL minuti, solo se serve)
   3. invia i messaggi dovuti, una sola volta per chat (tabella notifications)
 
+Oltre ai messaggi del calendario: indisponibili nel messaggio del mattino, formazioni ufficiali
+pubblicate prima del termine (LINEUPS_DEADLINE minuti prima della prima partita), top e flop
+nel messaggio di fine giornata e, all'admin, un riepilogo di servizio a fine giornata.
+
 Tutto è idempotente: dopo un riavvio il bot riprende senza doppioni, e i messaggi
 "a orario" (mattino, countdown, inizio) scaduti da più di NOTIFY_GRACE_MIN minuti
 vengono saltati invece che inviati in ritardo. Dettagli in docs/architettura.md.
@@ -12,12 +16,14 @@ vengono saltati invece che inviati in ritardo. Dettagli in docs/architettura.md.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from . import formatter as fmt
+from .fantavoto import match_scores, top_flop
 from .clock import Clock
 from .config import Config
 from .db import DB
@@ -31,6 +37,12 @@ DAY = 86400
 LIVE_HORIZON = DAY          # oltre 24h dal calcio d'inizio una partita non si controlla più
 FT_LATE_LIMIT = 6 * 3600    # resoconto di fine partita: inviato anche in ritardo, fino a 6 ore
 OPEN_ROUNDS_LOOKBACK = 60 * DAY
+LINEUPS_WINDOW = 90 * 60    # formazioni: si controllano da 90' prima del calcio d'inizio (escono ~60' prima)
+LINEUPS_RECHECK = 180       # ... ogni 3 minuti per partita, fino al termine di invio
+TOP_FLOP_WAIT = 30 * 60     # fine giornata: se i voti non arrivano, dopo 30' si manda senza top e flop
+TOP_FLOP_RETRY = 300
+SUMMARY_DEFAULT_SPAN = 7 * DAY
+SUMMARY_LATE_LIMIT = 6 * 3600  # riepilogo admin solo per una fine giornata recente (non per quelle già passate)
 
 
 @dataclass
@@ -78,6 +90,7 @@ class Engine:
         clock: Clock,
         admin_notifier=None,
         heartbeat_path: Path | None = None,
+        request_pause: float = 0.0,
     ) -> None:
         self.cfg = cfg
         self.db = db
@@ -86,11 +99,15 @@ class Engine:
         self.admin_notifier = admin_notifier
         self.clock = clock
         self.heartbeat_path = heartbeat_path
+        self.request_pause = request_pause  # secondi tra richieste in serie (indisponibili, top e flop)
         self._last_poll = 0
         self._blocked_until = 0
         self._failures = 0
         self._alerted = False
         self._dead_chats: set[int] = set()  # chat che Telegram rifiuta in modo permanente
+        self._lineups_checked: dict[int, int] = {}
+        self._absentees_cache: dict[int | None, tuple[int, str | None]] = {}
+        self._top_flop: dict[str, tuple[int, tuple | None]] = {}  # chiave -> (ultimo tentativo, risultato)
 
     # ================================================================== tick
     def tick(self) -> None:
@@ -113,7 +130,23 @@ class Engine:
         self._on_success()
         return result
 
+    def _fetch(self, now: int, fn: Callable, *args):
+        """Come _call, ma distingue "nessun dato" (("ok", None)) da "fonte non disponibile" (None)."""
+        return self._call(now, lambda: ("ok", fn(*args)))
+
+    def _pause(self, n: int) -> None:
+        if n and self.request_pause:
+            time.sleep(self.request_pause)
+
+    def _source(self) -> str | None:
+        """Fonte dell'ultima risposta ricevuta (SofaScore o LiveScore)."""
+        return getattr(self.provider, "last_source", None) or getattr(self.provider, "name", None)
+
+    def _finish(self, text: str) -> str:
+        return fmt.with_source(text, self._source()) if self.cfg.show_source else text
+
     def _on_failure(self, now: int, exc: Exception) -> None:
+        self.db.log_event(now, "source_error", str(exc))
         self._failures += 1
         delay = min(60 * 2 ** (self._failures - 1), 1800)
         self._blocked_until = now + delay
@@ -202,7 +235,7 @@ class Engine:
 
         if morning <= first:
             self._dispatch(chats, f"{prefix}:morning", morning, now, grace,
-                           lambda: fmt.morning(rnd, plan.first_matches, tz))
+                           lambda: fmt.morning(rnd, plan.first_matches, tz, self._absentees(plan, now)))
         for minutes in self.cfg.pre_kickoff_offsets:
             due = first - minutes * 60
             if due < morning:
@@ -211,7 +244,51 @@ class Engine:
                            lambda m=minutes: fmt.pre_kickoff(rnd, m, plan.first_matches, tz))
         self._dispatch(chats, f"{prefix}:kickoff", first, now, grace,
                        lambda: fmt.kickoff(rnd, plan.first_matches))
+        if self.cfg.show_lineups and hasattr(self.provider, "lineups"):
+            self._lineups(prefix, plan, chats, now)
 
+    def _absentees(self, plan: RoundPlan, now: int) -> str | None:
+        """Riquadro degli indisponibili. Se la fonte non risponde il mattino parte senza (o con una parte)."""
+        if not self.cfg.show_absentees or not hasattr(self.provider, "lineups"):
+            return None
+        cached = self._absentees_cache.get(plan.first_kickoff)
+        if cached and now - cached[0] < 600:  # es. invio fallito: non si rifanno 10 richieste a ogni ciclo
+            return cached[1]
+        matches = []
+        for n, fx in enumerate(sorted(plan.regular, key=lambda f: f.start_ts)):
+            self._pause(n)
+            res = self._fetch(now, self.provider.lineups, fx.id)
+            if res is None:
+                log.warning("Indisponibili incompleti: fonte dati non disponibile")
+                break
+            if res[1] is not None:
+                matches.append((fx, res[1]))
+        text = fmt.absentees(matches)
+        self._absentees_cache[plan.first_kickoff] = (now, text)
+        return text
+
+    def _lineups(self, prefix: str, plan: RoundPlan, chats: list[int], now: int) -> None:
+        """Formazioni ufficiali, una per partita, solo se pubblicate prima del termine di invio."""
+        deadline = plan.first_kickoff - self.cfg.lineups_deadline * 60
+        if now >= deadline:
+            return
+        for fx in sorted(plan.regular, key=lambda f: f.start_ts):
+            if now < fx.start_ts - LINEUPS_WINDOW:
+                continue
+            key = f"{prefix}:lu{fx.id}"
+            targets = [c for c in chats if self.db.notif_status(c, key) is None]
+            if not targets or now - self._lineups_checked.get(fx.id, 0) < LINEUPS_RECHECK:
+                continue
+            self._lineups_checked[fx.id] = now
+            res = self._fetch(now, self.provider.lineups, fx.id)
+            if res is None:
+                return
+            lu = res[1]
+            if lu is None or not lu.confirmed or not lu.home.starters or not lu.away.starters:
+                continue
+            text = self._finish(fmt.lineups(fx, lu, self.cfg.tz))
+            for chat in targets:
+                self._send(chat, key, text, now)
     def _match_reports(self, fixtures: list[Fixture], chats: list[int], now: int) -> None:
         delay = self.cfg.ft_publish_delay * 60
         for fx in fixtures:
@@ -230,7 +307,7 @@ class Engine:
         if not plan.complete:
             return
         key = f"{prefix}:end"
-        text: str | None = None
+        pending = []
         for chat in chats:
             if self.db.notif_status(chat, key):
                 continue
@@ -241,9 +318,128 @@ class Engine:
                 # Giornata finita senza che il bot abbia seguito nessuna partita (es. primo avvio).
                 self.db.mark(chat, key, "skipped", now)
                 continue
-            if text is None:
-                text = fmt.round_end(rnd, plan.regular, plan.deferred, self.cfg.tz)
-            self._send(chat, key, text, now)
+            pending.append(chat)
+        if pending:
+            ranking = self._ranking(key, plan, now)
+            if ranking == "wait":
+                return
+            top, flop = ranking or (None, None)
+            text = self._finish(fmt.round_end(rnd, plan.regular, plan.deferred, self.cfg.tz, top, flop))
+            for chat in pending:
+                self._send(chat, key, text, now)
+        self._admin_summary(rnd, prefix, chats, now)
+
+    def _ranking(self, key: str, plan: RoundPlan, now: int):
+        """Top e flop della giornata: (top, flop), None se non disponibili, "wait" per riprovare più tardi."""
+        if not self.cfg.top_flop_count or not hasattr(self.provider, "lineups"):
+            return None
+        tried, result = self._top_flop.get(key, (0, None))
+        if result is None and now - tried >= TOP_FLOP_RETRY:
+            result = self._compute_ranking(plan, now)
+            self._top_flop[key] = (now, result)
+        if result is not None:
+            return result
+        last_ft = max((f.finished_seen_at or 0) for f in plan.regular) + self.cfg.ft_publish_delay * 60
+        if now < last_ft + TOP_FLOP_WAIT:
+            return "wait"
+        log.warning("Top e flop non disponibili (voti mancanti): fine giornata inviata senza")
+        return None
+
+    def _compute_ranking(self, plan: RoundPlan, now: int):
+        scores = []
+        for n, fx in enumerate(f for f in plan.regular if f.status == FINISHED):
+            self._pause(n)
+            lu = self._fetch(now, self.provider.lineups, fx.id)
+            source = self._source()
+            if lu is None or lu[1] is None or not any(p.rating is not None for p in lu[1].home.players):
+                return None  # fonte giù, oppure senza voti (LiveScore): niente classifica parziale
+            self._pause(1)
+            incidents = self._call(now, self.provider.incidents, fx.id)
+            if incidents is None or self._source() != source:
+                return None  # voti e incidenti devono venire dalla stessa fonte (nomi uguali)
+            scores.extend(match_scores(fx, lu[1], incidents, self.cfg.bonus))
+        if not scores:
+            return None
+        top, flop = top_flop(scores, self.cfg.top_flop_count)
+        return top, flop
+
+    # ================================================================== riepilogo admin
+    def _admin_summary(self, rnd: int, prefix: str, chats: list[int], now: int) -> None:
+        admin = self.cfg.admin_chat_id
+        if not self.cfg.admin_summary or admin is None or not self.admin_notifier:
+            return
+        key = f"{prefix}:admin"
+        statuses = [self.db.notif_status(c, f"{prefix}:end") for c in chats]
+        if self.db.notif_status(admin, key) or None in statuses or "sent" not in statuses:
+            return
+        sent_at = max(self.db.notif_at(c, f"{prefix}:end") or 0 for c in chats)
+        if now - sent_at > SUMMARY_LATE_LIMIT:
+            self.db.mark(admin, key, "skipped", now)
+            return
+        since = int(self.db.meta_get("admin_summary_at") or now - SUMMARY_DEFAULT_SPAN)
+        text = self._finish(fmt.admin_summary(rnd, since, now, self.cfg.tz, self._summary_lines(since, now)))
+        try:
+            self.admin_notifier.send(admin, text)
+        except NotifyError as exc:
+            log.warning("Riepilogo admin non inviato: %s (riprovo)", exc)
+            return
+        self.db.mark(admin, key, "sent", now)
+        self.db.meta_set("admin_summary_at", now)
+        log.info("Inviato %s all'admin", key)
+
+    def _summary_lines(self, since: int, now: int) -> list[str]:
+        primary = getattr(self.provider, "primary_name", None) or self._source() or "fonte dati"
+        secondary = getattr(self.provider, "secondary_name", None)
+        counts = self.db.sent_between(since, now, exclude_chat=self.cfg.admin_chat_id)
+        events = self.db.events_between(since, now)
+        by_kind: dict[str, list] = {}
+        for e in events:
+            by_kind.setdefault(e["kind"], []).append(e)
+
+        sent, skipped = counts.get("sent", 0), counts.get("skipped", 0)
+        lines = [f"✉️ Messaggi inviati: {sent}" + (f" (saltati perché scaduti: {skipped})" if skipped else "")]
+
+        if secondary:
+            # Intervalli sulla riserva: da fallback_start a fallback_end (o a ora se ancora in corso).
+            start = self.db.last_event("fallback_start", since)
+            end = self.db.last_event("fallback_end", since)
+            open_at = since if start and (not end or end["at"] < start["at"]) else None
+            used, seconds = 0, 0
+            for e in events:
+                if e["kind"] == "fallback_start" and open_at is None:
+                    open_at, used = e["at"], used + 1
+                elif e["kind"] == "fallback_end" and open_at is not None:
+                    seconds += e["at"] - open_at
+                    open_at = None
+            if open_at is not None:
+                seconds += now - open_at
+                used = max(used, 1)
+            if used:
+                minutes = max(1, round(seconds / 60))
+                lines.append(f"🔁 {secondary} usato {used} {'volta' if used == 1 else 'volte'}, "
+                             f"per {fmt.duration_it(minutes)} in tutto" + (" (in uso ora)" if open_at else ""))
+            else:
+                lines.append(f"🔁 {secondary} mai usato")
+            errors = len(by_kind.get("primary_error", []))
+            if errors:
+                lines.append(f"⚠️ Errori di {primary}: {errors}")
+        down = len(by_kind.get("source_error", []))
+        if down:
+            lines.append(f"⚠️ Fonte dati non disponibile: {down} {'volta' if down == 1 else 'volte'}")
+        send_errors = len(by_kind.get("send_error", []))
+        if send_errors:
+            lines.append(f"⚠️ Invii falliti e ritentati: {send_errors}")
+        for e in by_kind.get("dead_chat", []):
+            lines.append(f"⛔ Chat non raggiungibile: {fmt._e(e['detail'])}")
+        crashes = len(by_kind.get("crash", []))
+        if crashes:
+            lines.append(f"💥 Errori imprevisti nel ciclo: {crashes} (dettagli nel log)")
+        for e in by_kind.get("update", []):
+            lines.append(f"⬆️ Aggiornato {fmt._e(e['detail'])} ({fmt.when_it(e['at'], self.cfg.tz)})")
+        starts = len(by_kind.get("start", []))
+        if starts:
+            lines.append(f"🔄 Avvii del servizio: {starts}")
+        return lines
 
     def _dispatch(self, chats: list[int], key: str, due: int, now: int, grace: int,
                   render: Callable[[], str]) -> None:
@@ -258,7 +454,7 @@ class Engine:
             log.info("Messaggio %s saltato: scaduto da %d minuti", key, (now - due) // 60)
             return
         try:
-            text = render()
+            text = self._finish(render())
         except _RenderLater:
             return
         for chat in targets:
@@ -272,11 +468,13 @@ class Engine:
         except NotifyPermanentError as exc:
             # Riprovare non serve: si smette di scrivere a questa chat fino al prossimo riavvio.
             self._dead_chats.add(chat)
+            self.db.log_event(now, "dead_chat", f"{chat}: {exc}")
             log.error("Chat %s non raggiungibile: %s. Nessun altro invio fino al riavvio", chat, exc)
             self.notify_admin(f"Non riesco a scrivere nella chat {chat}: {exc}. "
                               "Correggi TELEGRAM_CHAT_IDS nel .env e riavvia il servizio.")
             return
         except NotifyError as exc:
+            self.db.log_event(now, "send_error", f"{key} -> {chat}: {exc}")
             log.error("Invio %s alla chat %s fallito: %s (riprovo al prossimo ciclo)", key, chat, exc)
             return
         self.db.mark(chat, key, "sent", now)

@@ -6,7 +6,7 @@ from datetime import datetime
 from html import escape, unescape
 from zoneinfo import ZoneInfo
 
-from .models import FINISHED, UNPLAYED, Fixture, Incident
+from .models import FINISHED, UNPLAYED, Fixture, Incident, Lineups, TeamLineup
 
 MISSED_PENALTY_IT = {
     "saved": "parato",
@@ -87,8 +87,32 @@ def _first_matches_block(first: list[Fixture], tz: ZoneInfo) -> str:
 
 # --------------------------------------------------------------------------- pre-giornata
 
-def morning(rnd: int, first: list[Fixture], tz: ZoneInfo) -> str:
-    return f"📅 <b>Oggi inizia la {round_label(rnd)}</b>\n{_first_matches_block(first, tz)}"
+def _absent_line(team: str, lineup: TeamLineup) -> str | None:
+    """ "<i>Torino</i>: ⛔ R. Rodríguez · 🚑 A. Cacciamani, R. Belghali" """
+    parts = []
+    for kind, icon in (("suspension", "⛔"), ("injury", "🚑")):
+        names = [_e(a.name) for a in lineup.missing if a.kind == kind]
+        if names:
+            parts.append(f"{icon} " + ", ".join(names))
+    return f"<i>{_e(team)}</i>: " + " · ".join(parts) if parts else None
+
+
+def absentees(matches: list[tuple[Fixture, Lineups]]) -> str | None:
+    """Squalificati e infortunati per squadra, in un riquadro richiudibile. None se non c'è nessuno."""
+    lines = []
+    for fx, lu in matches:
+        for team, side in ((fx.home, lu.home), (fx.away, lu.away)):
+            line = _absent_line(team, side)
+            if line:
+                lines.append(line)
+    if not lines:
+        return None
+    return "<blockquote expandable>🩹 <b>Indisponibili</b> (⛔ squalificati, 🚑 infortunati)\n" + "\n".join(lines) + "</blockquote>"
+
+
+def morning(rnd: int, first: list[Fixture], tz: ZoneInfo, missing: str | None = None) -> str:
+    text = f"📅 <b>Oggi inizia la {round_label(rnd)}</b>\n{_first_matches_block(first, tz)}"
+    return f"{text}\n\n{missing}" if missing else text
 
 
 def pre_kickoff(rnd: int, minutes: int, first: list[Fixture], tz: ZoneInfo) -> str:
@@ -98,6 +122,33 @@ def pre_kickoff(rnd: int, minutes: int, first: list[Fixture], tz: ZoneInfo) -> s
 def kickoff(rnd: int, first: list[Fixture]) -> str:
     games = ", ".join(matchup(f) for f in first)
     return f"🟢 <b>{round_label(rnd).capitalize()} iniziata!</b>\nIn campo: {games}"
+
+
+def _lineup_groups(lineup: TeamLineup) -> list[list[str]]:
+    """Titolari divisi per reparto secondo il modulo (portiere; difesa; ...), nell'ordine della fonte."""
+    starters = lineup.starters
+    names = [_e(p.name) for p in starters]
+    try:
+        sizes = [1] + [int(x) for x in (lineup.formation or "").split("-")]
+    except ValueError:
+        sizes = []
+    if sum(sizes) == len(names) == 11:
+        groups, i = [], 0
+        for n in sizes:
+            groups.append(names[i:i + n])
+            i += n
+        return groups
+    by_role = [[_e(p.name) for p in starters if p.position == r] for r in ("G", "D", "M", "F")]
+    other = [_e(p.name) for p in starters if p.position not in ("G", "D", "M", "F")]
+    return [g for g in by_role + [other] if g]
+
+
+def lineups(fx: Fixture, lu: Lineups, tz: ZoneInfo) -> str:
+    out = [f"📋 <b>Formazioni ufficiali</b>", f"<b>{matchup(fx)}</b> · ore {hhmm(fx.start_ts, tz)}"]
+    for team, side in ((fx.home, lu.home), (fx.away, lu.away)):
+        module = f" ({_e(side.formation)})" if side.formation else ""
+        out.extend(["", f"<i>{_e(team)}</i>{module}", "; ".join(", ".join(g) for g in _lineup_groups(side))])
+    return "\n".join(out)
 
 
 # --------------------------------------------------------------------------- fine partita
@@ -212,9 +263,32 @@ def match_report(
 
 # --------------------------------------------------------------------------- fine giornata
 
-def round_end(rnd: int, regular: list[Fixture], deferred: list[Fixture], tz: ZoneInfo) -> str:
+def num_it(x: float, decimals: int = 2) -> str:
+    """7.25 -> "7,25", 13.0 -> "13", 6.5 -> "6,5"."""
+    text = f"{x:.{decimals}f}".rstrip("0").rstrip(".")
+    return text.replace(".", ",").replace("-", "−")
+
+
+def _score_row(n: int, s) -> str:
+    events = " ".join(s.events)
+    tail = f" · {events}" if events else ""
+    return f"{n}. {_e(s.name)} ({_e(s.team)}) <b>{num_it(s.total)}</b> · voto {num_it(s.rating, 1)}{tail}"
+
+
+def top_flop_block(top: list, flop: list) -> list[str]:
+    out = ["", "🔝 <b>Top</b> (fantavoto · voto SofaScore · bonus/malus)"]
+    out.extend(_score_row(n, s) for n, s in enumerate(top, 1))
+    out.extend(["", "🔻 <b>Flop</b>"])
+    out.extend(_score_row(n, s) for n, s in enumerate(flop, 1))
+    return out
+
+
+def round_end(rnd: int, regular: list[Fixture], deferred: list[Fixture], tz: ZoneInfo,
+              top: list | None = None, flop: list | None = None) -> str:
     out = [f"🏁 <b>{round_label(rnd).capitalize()} terminata</b>", ""]
     out.extend(score_line(f) for f in regular if f.status == FINISHED)
+    if top and flop:
+        out.extend(top_flop_block(top, flop))
     if deferred:
         out.append("")
         out.append("⏳ <b>Da recuperare</b>")
@@ -233,7 +307,17 @@ def admin_alert(text: str) -> str:
     return f"⚠️ <b>FantaBot</b>\n{_e(text)}"
 
 
-_TAGS = re.compile(r"</?(b|i)>|<blockquote[^>]*>|</blockquote>")
+def admin_summary(rnd: int, since: int, until: int, tz: ZoneInfo, lines: list[str]) -> str:
+    head = [f"📊 <b>FantaBot · riepilogo {round_label(rnd)}</b>", f"<i>dal {when_it(since, tz)} al {when_it(until, tz)}</i>", ""]
+    return "\n".join(head + lines)
+
+
+def with_source(text: str, source: str | None) -> str:
+    """Riga in monospace in fondo al messaggio con la fonte dei dati."""
+    return f"{text}\n\n<code>Fonte: {_e(source)}</code>" if source else text
+
+
+_TAGS = re.compile(r"</?(b|i|code)>|<blockquote[^>]*>|</blockquote>")
 
 
 def to_plain(text: str) -> str:

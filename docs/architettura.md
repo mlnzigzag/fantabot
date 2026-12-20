@@ -66,7 +66,9 @@ Poi calcola i messaggi dovuti e il loro orario.
 | `{S}/r{N}:pre{M}` | primo calcio d'inizio − M minuti, per ogni M in `PRE_KICKOFF_OFFSETS` | `NOTIFY_GRACE_MIN` |
 | `{S}/r{N}:kickoff` | primo calcio d'inizio | `NOTIFY_GRACE_MIN` |
 | `fx{ID}:ft` | `finished_seen_at` + `FT_PUBLISH_DELAY` | 6 ore |
+| `{S}/r{N}:lu{ID}` | formazioni ufficiali appena pubblicate, solo prima del termine (`LINEUPS_DEADLINE` minuti prima del primo calcio d'inizio) | — |
 | `{S}/r{N}:end` | quando tutte le partite *regular* sono finite e i loro resoconti sono usciti | — |
+| `{S}/r{N}:admin` | subito dopo `end`, solo alla chat `ADMIN_CHAT_ID` | — |
 
 `{S}` è l'anno d'inizio della stagione (2026 per la 26/27; il cambio è il 1° luglio). Senza la stagione nella chiave, la 1ª giornata di una stagione nuova risulterebbe già notificata da quella precedente. Per lo stesso motivo una giornata considera solo le partite della propria stagione. Le chiavi registrate fino alla 0.2.1 (`r{N}:...`) vengono convertite all'avvio.
 
@@ -87,7 +89,15 @@ Poi calcola i messaggi dovuti e il loro orario.
 2. per ogni partita con fine rilevata, il resoconto è già stato inviato o saltato;
 3. per quella chat almeno un resoconto è stato davvero **inviato**. Se il bot non ha seguito nessuna partita (primo avvio a giornata conclusa), la fine giornata viene saltata.
 
-Il messaggio riporta i risultati e l'elenco **Da recuperare**: partite rinviate o annullate, e recuperi con data.
+Il messaggio riporta i risultati, top e flop per fantavoto e l'elenco **Da recuperare**: partite rinviate o annullate, e recuperi con data.
+
+Top e flop vogliono voti e incidenti della stessa fonte, perché i giocatori si abbinano per nome (`fantavoto.py`). Se i voti mancano (SofaScore giù, LiveScore non li ha) il bot riprova ogni 5 minuti; passati 30 minuti dall'ultimo resoconto manda la fine giornata senza top e flop.
+
+Subito dopo la fine giornata parte il riepilogo per l'admin, costruito dalla tabella `events`: avvii, aggiornamenti, uso della riserva, errori della fonte e di Telegram, chat non raggiungibili. Copre il periodo dal riepilogo precedente.
+
+### Riga della fonte
+
+Ogni messaggio finisce con `Fonte: SofaScore` o `Fonte: LiveScore` in monospace: la fonte dell'ultima risposta usata per comporlo (incidenti per i resoconti, formazioni per mattino e formazioni, calendario per countdown e inizio).
 
 Un recupero giocato settimane dopo riceve comunque il suo resoconto di fine partita, perché il controllo partite include le giornate con partite aperte.
 

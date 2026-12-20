@@ -3,7 +3,7 @@
 Endpoint usati (base https://prod-public-api.livescore.com/v1/api/app):
   /stage/soccer/{paese}/{torneo}/0?MD=1    -> tutte le partite della stagione (380), con la giornata
   /incidents/soccer/{id}?locale=en         -> gol, assist, rigori, cartellini
-  /lineups/soccer/{id}?locale=en           -> cambi (negli incidenti non ci sono)
+  /lineups/soccer/{id}?locale=en           -> cambi (negli incidenti non ci sono), formazioni, indisponibili
 
 L'ultimo numero di /stage/... è lo scarto dall'UTC in ore: con 0 il campo Esd
 (AAAAMMGGhhmmss) è in UTC.
@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from statistics import median
 from typing import Any, Callable
 
-from ..models import FINISHED, NOT_STARTED, Fixture, Incident
+from ..models import FINISHED, NOT_STARTED, Absent, Fixture, Incident, LineupPlayer, Lineups, TeamLineup
 from .base import ProviderBlocked, ProviderError
 
 log = logging.getLogger(__name__)
@@ -42,6 +42,13 @@ IT_ASSIST = 63
 IT_SUB_OUT = 4
 IT_SUB_IN = 5
 POS_COACH = 10  # PosA dell'allenatore (Gasperini, Abate)
+# Formazioni (Lu[].Ps): Pos 1-4 = portiere, difensore, centrocampista, attaccante; Fp "linea:posto"
+# solo per i titolari. Prima dell'ufficialità Ps contiene solo l'allenatore.
+_POSITIONS = {1: "G", 2: "D", 3: "M", 4: "F"}
+# Indisponibili (Lu[].IS): Rt 4 = infortunio (Rs: "Thigh injury", "Unknown", ...). Rt 2 visto su
+# Fiorentina–Bologna (17ª) dove SofaScore dava una squalifica: trattato come squalifica.
+IS_INJURY = 4
+IS_SUSPENSION = 2
 _GOALS = {IT_GOAL: "regular", IT_PENALTY_GOAL: "penalty", IT_OWN_GOAL: "own"}
 _CARDS = {IT_YELLOW: "yellow", IT_YELLOW_RED: "yellowRed", IT_RED: "red"}
 _IGNORED = {IT_VAR, IT_ASSIST, 1038}
@@ -260,6 +267,62 @@ def parse_subs(lineups: dict[str, Any] | None, names: str = "short") -> list[Inc
     return out
 
 
+def _lineup_name(p: dict, names: str) -> str:
+    first, last = (p.get("Fn") or "").strip(), (p.get("Ln") or "").strip()
+    if names == "full":
+        return p.get("Snm") or f"{first} {last}".strip() or "?"
+    if first and last:
+        return f"{first[0]}. {last}"
+    return p.get("Snm") or last or first or "?"
+
+
+def _fp_key(p: dict) -> tuple[int, int]:
+    try:
+        line, place = str(p.get("Fp")).split(":")
+        return int(line), int(place)
+    except ValueError:
+        return 99, 99
+
+
+def parse_team_lineup(team: dict[str, Any], names: str = "short") -> TeamLineup:
+    people = [p for p in team.get("Ps") or [] if _num(p.get("PosA") or p.get("Pos")) != POS_COACH]
+    starters = sorted((p for p in people if p.get("Fp")), key=_fp_key)
+    bench = [p for p in people if not p.get("Fp")]
+    players = [LineupPlayer(_lineup_name(p, names), _POSITIONS.get(_num(p.get("Pos")), ""), False) for p in starters]
+    players += [LineupPlayer(_lineup_name(p, names), _POSITIONS.get(_num(p.get("Pos")), ""), True) for p in bench]
+    missing = []
+    for p in team.get("IS") or []:
+        reason = str(p.get("Rs") or "")
+        rt = _num(p.get("Rt"))
+        if rt == IS_SUSPENSION or "suspen" in reason.lower() or "card" in reason.lower():
+            kind = "suspension"
+        elif rt == IS_INJURY or "injur" in reason.lower():
+            kind = "injury"
+        else:
+            kind = "other"
+        missing.append(Absent(_lineup_name(p, names), kind, reason))
+    fo = team.get("Fo") or []
+    formation = "-".join(str(x) for x in fo) if fo and starters else None
+    return TeamLineup(formation=formation, players=players, missing=missing)
+
+
+def parse_lineups(raw: dict[str, Any] | None, names: str = "short") -> Lineups | None:
+    """Formazioni LiveScore. Ufficiali quando compaiono i titolari; niente voti né statistiche."""
+    if not raw:
+        return None
+    teams = {_num(t.get("Tnb")): t for t in raw.get("Lu") or []}
+    home = parse_team_lineup(teams.get(1) or {}, names)
+    away = parse_team_lineup(teams.get(2) or {}, names)
+    return Lineups(confirmed=bool(home.starters and away.starters), home=home, away=away)
+
+
+def _num(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
 def current_round_from(events: list[dict], rounds: dict[str, int], now: int) -> int:
     """Giornata corrente: la prima, in ordine di data, la cui data mediana non è passata da più di 36 ore.
 
@@ -283,6 +346,8 @@ def current_round_from(events: list[dict], rounds: dict[str, int], now: int) -> 
 # --------------------------------------------------------------------------- client
 
 class LiveScoreProvider:
+    name = "LiveScore"
+
     def __init__(
         self,
         competition: str = "italy/serie-a",
@@ -352,6 +417,13 @@ class LiveScoreProvider:
             if (team_key(_team_name(e.get("T1"))), team_key(_team_name(e.get("T2")))) == key:
                 return int(e["Eid"])
         return None
+
+    def lineups(self, event_id: int) -> Lineups | None:
+        raw = self._get(f"/lineups/soccer/{event_id}?locale=en")
+        try:
+            return parse_lineups(raw, self._names)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ProviderError(f"LiveScore: formato formazioni inatteso (evento {event_id}): {exc!r}") from exc
 
     def incidents(self, event_id: int) -> list[Incident]:
         raw = self._get(f"/incidents/soccer/{event_id}?locale=en") or {}

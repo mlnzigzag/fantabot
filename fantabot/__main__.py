@@ -15,7 +15,8 @@ from . import formatter as fmt
 from .clock import RealClock, SimClock
 from .config import Config, ConfigError, load_config
 from .db import DB
-from .engine import Engine
+from .engine import Engine, RoundPlan
+from .fantavoto import match_scores, top_flop
 from .models import FINISHED, UNPLAYED
 from .notifier import ConsoleNotifier, NotifyError, TelegramNotifier
 
@@ -57,13 +58,16 @@ def cmd_run(cfg: Config, args) -> int:
     db.sync_chats(cfg.chat_ids, clock.now())
     notifier = TelegramNotifier(cfg.telegram_token, cfg.http_timeout)
     provider = _provider(cfg, db)
-    engine = Engine(cfg, db, provider, notifier, clock,
-                    admin_notifier=notifier, heartbeat_path=cfg.data_dir / "heartbeat")
+    engine = Engine(cfg, db, provider, notifier, clock, admin_notifier=notifier,
+                    heartbeat_path=cfg.data_dir / "heartbeat", request_pause=1.0)
     if hasattr(provider, "on_switch"):
         provider.on_switch = engine.notify_admin
     previous = db.meta_get("version")
+    db.log_event(clock.now(), "start", __version__)
     if previous != __version__:
         db.meta_set("version", __version__)
+        if previous:
+            db.log_event(clock.now(), "update", f"da {previous} a {__version__}")
         engine.notify_admin(f"Aggiornato da {previous} a {__version__}." if previous else f"Avviata la versione {__version__}.")
 
     stop = {"flag": False}
@@ -79,8 +83,12 @@ def cmd_run(cfg: Config, args) -> int:
     while not stop["flag"]:
         try:
             engine.tick()
-        except Exception:  # un errore imprevisto non deve fermare il bot
+        except Exception as exc:  # un errore imprevisto non deve fermare il bot
             log.exception("Errore imprevisto nel ciclo")
+            try:
+                db.log_event(clock.now(), "crash", repr(exc))
+            except Exception:
+                pass
         for _ in range(cfg.tick_seconds):
             if stop["flag"]:
                 break
@@ -155,6 +163,31 @@ def cmd_preview(cfg: Config, args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- preview-round
+def cmd_preview_round(cfg: Config, args) -> int:
+    """Stampa indisponibili, formazioni ufficiali già uscite e fine giornata con top e flop, senza inviarli."""
+    provider = _provider(cfg, DB(cfg.db_path), "livescore") if args.source == "livescore" else _sofascore(cfg)
+    rnd = args.round or provider.current_round()
+    plan = RoundPlan.build(provider.round_fixtures(rnd), cfg.recovery_days)
+    show = (lambda t: t) if args.html else fmt.to_plain
+    matches, scores = [], []
+    for fx in sorted(plan.regular, key=lambda f: f.start_ts):
+        lu = provider.lineups(fx.id)
+        time.sleep(args.pause)
+        if lu is None:
+            continue
+        matches.append((fx, lu))
+        if lu.confirmed and fx.status != FINISHED:
+            print(show(fmt.lineups(fx, lu, cfg.tz)) + "\n")
+        if fx.status == FINISHED and any(p.rating is not None for p in lu.home.players):
+            scores.extend(match_scores(fx, lu, provider.incidents(fx.id), cfg.bonus))
+            time.sleep(args.pause)
+    print(show(fmt.absentees(matches) or "Nessun indisponibile") + "\n")
+    top, flop = top_flop(scores, cfg.top_flop_count) if scores and cfg.top_flop_count else (None, None)
+    print(show(fmt.round_end(rnd, plan.regular, plan.deferred, cfg.tz, top, flop)))
+    return 0
+
+
 # --------------------------------------------------------------------------- record
 def cmd_record(cfg: Config, args) -> int:
     """Salva una giornata (partite + incidenti) in un file JSON per la modalità replay."""
@@ -163,15 +196,20 @@ def cmd_record(cfg: Config, args) -> int:
     if not events:
         print(f"Nessuna partita per la {fmt.round_label(args.round)}")
         return 1
-    incidents = {}
+    incidents, lineups = {}, {}
     for e in events:
         if (e.get("status") or {}).get("type") == FINISHED:
             incidents[str(e["id"])] = provider.raw_incidents(e["id"])
             time.sleep(args.pause)
+        raw = provider.raw_lineups(e["id"])
+        if raw:
+            lineups[str(e["id"])] = raw
+        time.sleep(args.pause)
     out = Path(args.out or cfg.data_dir / "replay" / f"serie_a_{provider.season_id}_g{args.round}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"round": args.round, "season": provider.season_id,
-                               "events": events, "incidents": incidents}, ensure_ascii=False), encoding="utf-8")
+                               "events": events, "incidents": incidents, "lineups": lineups},
+                              ensure_ascii=False), encoding="utf-8")
     print(f"Salvato {out} ({len(events)} partite, {len(incidents)} con incidenti)")
     return 0
 
@@ -241,6 +279,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--source", choices=["sofascore", "livescore"], default="sofascore",
                    help="fonte da interrogare (default sofascore; l'id resta quello SofaScore)")
 
+    p = sub.add_parser("preview-round", help="mostra indisponibili, formazioni e top/flop di una giornata")
+    p.add_argument("--round", type=int, help="giornata (default: corrente)")
+    p.add_argument("--html", action="store_true", help="mostra i tag HTML")
+    p.add_argument("--pause", type=float, default=1.0, help="secondi tra le richieste (default 1)")
+    p.add_argument("--source", choices=["sofascore", "livescore"], default="sofascore",
+                   help="fonte da interrogare (default sofascore)")
+
     p = sub.add_parser("record", help="salva una giornata giocata per il replay")
     p.add_argument("round", type=int)
     p.add_argument("--out", help="file di destinazione")
@@ -267,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         "test-telegram": cmd_test_telegram,
         "notify-admin": cmd_notify_admin,
         "preview": cmd_preview,
+        "preview-round": cmd_preview_round,
         "record": cmd_record,
         "replay": cmd_replay,
     }
