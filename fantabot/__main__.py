@@ -50,6 +50,14 @@ def _provider(cfg: Config, db: DB, source: str = "auto"):
     return FallbackProvider(_sofascore(cfg), livescore, db, now=time.time)
 
 
+def _youtube(cfg: Config, db: DB):
+    if not cfg.youtube_api_key:
+        return None
+    from .highlights import YouTubeClient
+
+    return YouTubeClient(cfg.youtube_api_key, cfg.youtube_channels, cfg.http_timeout, cache=db)
+
+
 # --------------------------------------------------------------------------- run
 def cmd_run(cfg: Config, args) -> int:
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -59,7 +67,8 @@ def cmd_run(cfg: Config, args) -> int:
     notifier = TelegramNotifier(cfg.telegram_token, cfg.http_timeout)
     provider = _provider(cfg, db)
     engine = Engine(cfg, db, provider, notifier, clock, admin_notifier=notifier,
-                    heartbeat_path=cfg.data_dir / "heartbeat", request_pause=1.0)
+                    heartbeat_path=cfg.data_dir / "heartbeat", request_pause=1.0,
+                    youtube=_youtube(cfg, db))
     if hasattr(provider, "on_switch"):
         provider.on_switch = engine.notify_admin
     previous = db.meta_get("version")
@@ -188,6 +197,99 @@ def cmd_preview_round(cfg: Config, args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- highlights
+def _latest_round(cfg: Config, db: DB, now: int, rnd: int | None = None) -> tuple[int, RoundPlan] | None:
+    """Ultima giornata terminata presente nel database (oppure la giornata rnd, se è lì)."""
+    best = None
+    for season, r in db.rounds_between(now - 60 * 86400, now):
+        if rnd is not None and r != rnd:
+            continue
+        plan = RoundPlan.build(db.season_round(season, r), cfg.recovery_days)
+        if (plan.complete or (rnd is not None and plan.regular)) and (
+                best is None or plan.first_kickoff > best[1].first_kickoff):
+            best = (r, plan)
+    return best
+
+
+def cmd_repost_round(cfg: Config, args) -> int:
+    """Rimanda ad ADMIN_CHAT_ID la fine giornata, con top e flop, link ai resoconti e highlights."""
+    if cfg.admin_chat_id is None and not args.dry_run:
+        print("ADMIN_CHAT_ID non impostato nel .env", file=sys.stderr)
+        return 1
+    db, clock = DB(cfg.db_path), RealClock()
+    now = clock.now()
+    latest = _latest_round(cfg, db, now, args.round)
+    if latest is None:
+        print("Giornata non trovata nel database: nessuna giornata terminata negli ultimi 60 giorni"
+              if args.round is None else f"{fmt.round_label(args.round)} non trovata nel database", file=sys.stderr)
+        return 1
+    rnd, plan = latest
+    engine = Engine(cfg, db, _sofascore(cfg), None, clock, request_pause=1.0, youtube=_youtube(cfg, db))
+    if engine.youtube is None:
+        print("YOUTUBE_API_KEY non impostata: solo gli highlights già salvati")
+    else:
+        engine.find_highlights(plan.regular, now)
+    top = flop = None
+    if cfg.top_flop_count:
+        print(f"Calcolo top e flop della {fmt.round_label(rnd)} (circa mezzo minuto)...")
+        top, flop = engine.compute_ranking(plan, now) or (None, None)
+        if top is None:
+            print("Top e flop non disponibili (SofaScore non risponde o voti mancanti)")
+    # I link portano ai resoconti del gruppo: si usa la prima chat che li ha ricevuti.
+    chats = [c for c in cfg.chat_ids if any(db.notif_msg_id(c, f"fx{f.id}:ft") for f in plan.regular)]
+    text = engine.round_end_text(rnd, plan, chats[0] if chats else 0, top, flop)
+    finished = [f for f in plan.regular if f.status == FINISHED]
+    print(f"Highlights: {sum(1 for f in finished if db.highlight(f.id))} su {len(finished)} partite")
+    for f in finished:
+        if not db.highlight(f.id):
+            print(f"  manca {f.home} – {f.away}")
+    if args.dry_run:
+        print("\n" + text)
+        return 0
+    try:
+        TelegramNotifier(cfg.telegram_token, cfg.http_timeout).send(cfg.admin_chat_id, text)
+    except NotifyError as exc:
+        print(f"Invio non riuscito: {exc}", file=sys.stderr)
+        return 1
+    print(f"Fine {fmt.round_label(rnd)} inviata all'admin")
+    return 0
+
+
+def cmd_highlights_check(cfg: Config, args) -> int:
+    """Verifica chiave e canali YouTube, senza inviare né salvare video."""
+    from .highlights import HighlightsError, find
+
+    db = DB(cfg.db_path)
+    youtube = _youtube(cfg, db)
+    if youtube is None:
+        print("YOUTUBE_API_KEY non impostata nel .env", file=sys.stderr)
+        return 1
+    latest = _latest_round(cfg, db, RealClock().now())
+    since = latest[1].first_kickoff if latest else None
+    videos, ok = [], True
+    for handle in youtube.channels:
+        try:
+            got = youtube.channel_videos(handle, since)
+        except HighlightsError as exc:
+            print(f"{handle}: ERRORE {exc}")
+            ok = False
+            continue
+        if not got:
+            print(f"{handle}: canale non trovato o senza video")
+            ok = False
+            continue
+        videos.extend(got)
+        print(f"{handle}: OK, {len(got)} video letti. Ultimi:")
+        for v in got[:3]:
+            print(f"    {fmt.when_it(v.published, cfg.tz)}  {v.title}")
+    if latest:
+        print(f"\n{fmt.round_label(latest[0]).capitalize()}:")
+        for f in latest[1].regular:
+            v = find(f, videos, youtube.channels)
+            print(f"  {f.home} – {f.away}: " + (f"{v.url}  {v.channel}  {v.title}" if v else "nessun video"))
+    return 0 if ok else 1
+
+
 # --------------------------------------------------------------------------- record
 def cmd_record(cfg: Config, args) -> int:
     """Salva una giornata (partite + incidenti) in un file JSON per la modalità replay."""
@@ -286,6 +388,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--source", choices=["sofascore", "livescore"], default="sofascore",
                    help="fonte da interrogare (default sofascore)")
 
+    p = sub.add_parser("repost-round", help="rimanda all'admin la fine dell'ultima giornata, con gli highlights")
+    p.add_argument("--round", type=int, help="giornata (default: l'ultima terminata)")
+    p.add_argument("--dry-run", action="store_true", help="stampa il messaggio senza inviarlo")
+    sub.add_parser("highlights-check", help="verifica chiave e canali YouTube")
+
     p = sub.add_parser("record", help="salva una giornata giocata per il replay")
     p.add_argument("round", type=int)
     p.add_argument("--out", help="file di destinazione")
@@ -298,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--telegram", action="store_true", help="invia davvero i messaggi su Telegram")
 
     args = parser.parse_args(argv)
-    needs_telegram = args.command in {"run", "test-telegram", "notify-admin"}
+    needs_telegram = args.command in {"run", "test-telegram", "notify-admin", "repost-round"}
     try:
         cfg = load_config(args.env, require_telegram=needs_telegram)
     except ConfigError as exc:
@@ -313,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         "notify-admin": cmd_notify_admin,
         "preview": cmd_preview,
         "preview-round": cmd_preview_round,
+        "repost-round": cmd_repost_round,
+        "highlights-check": cmd_highlights_check,
         "record": cmd_record,
         "replay": cmd_replay,
     }

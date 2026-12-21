@@ -115,6 +115,24 @@ La classifica è per **fantavoto** = voto SofaScore arrotondato al mezzo punto (
 
 Entrano in classifica solo i giocatori con un voto SofaScore (SofaScore non vota chi gioca pochi minuti). LiveScore non ha voti: se a fine giornata SofaScore non risponde, il bot aspetta fino a 30 minuti e poi manda la fine giornata senza top e flop. Servono 2 richieste per partita.
 
+## Highlights su YouTube
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `YOUTUBE_API_KEY` | vuoto | Chiave della YouTube Data API v3. Vuota = highlights disattivati. |
+| `YOUTUBE_CHANNELS` | `@seriea,@skysport,@DAZNItalia` | Canali in cui cercare, in ordine di preferenza: handle `@...` o id `UC...`. |
+| `HIGHLIGHTS_INTERVAL` | `10` | Minuti tra una ricerca e l'altra (minimo 5). Si cerca solo se manca il video di una partita finita. |
+| `HIGHLIGHTS_HOURS` | `48` | Ore dal calcio d'inizio dopo le quali si smette di cercare. |
+
+Come creare la chiave (gratuita):
+
+1. [console.cloud.google.com](https://console.cloud.google.com): nuovo progetto, es. `fantabot`.
+2. **API e servizi → Libreria → YouTube Data API v3 → Abilita**.
+3. **API e servizi → Credenziali → Crea credenziali → Chiave API**; in *Restrizioni API* lascia solo YouTube Data API v3.
+4. Metti la chiave nel `.env` del server, riavvia il servizio e controlla con `python -m fantabot highlights-check`.
+
+La quota gratuita è di 10.000 unità al giorno. Ogni ricerca costa di norma 1 unità per canale: con i valori di default si resta sotto le 500 al giorno.
+
 ## Admin
 
 | Variabile | Default | Descrizione |

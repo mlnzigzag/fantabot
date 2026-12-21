@@ -8,6 +8,7 @@ Ogni tick:
 Oltre ai messaggi del calendario: indisponibili nel messaggio del mattino, formazioni ufficiali
 pubblicate prima del termine (LINEUPS_DEADLINE minuti prima della prima partita), top e flop
 nel messaggio di fine giornata e, all'admin, un riepilogo di servizio a fine giornata.
+Con YOUTUBE_API_KEY cerca gli highlights delle partite finite e li aggiunge ai messaggi già inviati.
 
 Tutto è idempotente: dopo un riavvio il bot riprende senza doppioni, e i messaggi
 "a orario" (mattino, countdown, inizio) scaduti da più di NOTIFY_GRACE_MIN minuti
@@ -27,8 +28,9 @@ from .fantavoto import match_scores, top_flop
 from .clock import Clock
 from .config import Config
 from .db import DB
-from .models import FINISHED, UNPLAYED, Fixture
-from .notifier import NotifyError, NotifyPermanentError
+from .highlights import HighlightsError, find
+from .models import FINISHED, UNPLAYED, Fixture, season_of
+from .notifier import NotifyEditRejected, NotifyError, NotifyPermanentError
 from .providers.base import Provider, ProviderError
 
 log = logging.getLogger(__name__)
@@ -91,6 +93,7 @@ class Engine:
         admin_notifier=None,
         heartbeat_path: Path | None = None,
         request_pause: float = 0.0,
+        youtube=None,
     ) -> None:
         self.cfg = cfg
         self.db = db
@@ -100,6 +103,9 @@ class Engine:
         self.clock = clock
         self.heartbeat_path = heartbeat_path
         self.request_pause = request_pause  # secondi tra richieste in serie (indisponibili, top e flop)
+        self.youtube = youtube  # YouTubeClient, None = highlights spenti
+        self._last_highlights = 0  # ultimo controllo
+        self._highlights_since: int | None = None  # ultimo controllo riuscito
         self._last_poll = 0
         self._blocked_until = 0
         self._failures = 0
@@ -115,6 +121,7 @@ class Engine:
         self._maybe_refresh(now)
         self._maybe_poll(now)
         self._process(now)
+        self._maybe_highlights(now)
         self._heartbeat(now)
 
     # ================================================================== fonte dati
@@ -289,6 +296,7 @@ class Engine:
             text = self._finish(fmt.lineups(fx, lu, self.cfg.tz))
             for chat in targets:
                 self._send(chat, key, text, now)
+
     def _match_reports(self, fixtures: list[Fixture], chats: list[int], now: int) -> None:
         delay = self.cfg.ft_publish_delay * 60
         for fx in fixtures:
@@ -301,7 +309,9 @@ class Engine:
         incidents = self._call(now, self.provider.incidents, fx.id)
         if incidents is None:
             raise _RenderLater
-        return fmt.match_report(fx, incidents, self.cfg.show_substitutions, self.cfg.show_staff_cards)
+        text = fmt.match_report(fx, incidents, self.cfg.show_substitutions, self.cfg.show_staff_cards)
+        video = self.db.highlight(fx.id)
+        return fmt.with_highlight(text, video) if video else text
 
     def _round_end(self, rnd: int, prefix: str, plan: RoundPlan, chats: list[int], now: int) -> None:
         if not plan.complete:
@@ -324,15 +334,21 @@ class Engine:
             if ranking == "wait":
                 return
             top, flop = ranking or (None, None)
-            for chat in pending:  # testo per chat: i link puntano ai resoconti di quella chat
-                links = {}
-                for f in plan.regular:
-                    link = fmt.message_link(chat, self.db.notif_msg_id(chat, f"fx{f.id}:ft"))
-                    if link:
-                        links[f.id] = link
-                text = self._finish(fmt.round_end(rnd, plan.regular, plan.deferred, self.cfg.tz, top, flop, links))
-                self._send(chat, key, text, now)
+            for chat in pending:
+                self._send(chat, key, self.round_end_text(rnd, plan, chat, top, flop), now)
         self._admin_summary(rnd, prefix, chats, now)
+
+    def round_end_text(self, rnd: int, plan: RoundPlan, chat: int, top=None, flop=None) -> str:
+        """Fine giornata con i link ai resoconti di quella chat e agli highlights già trovati."""
+        links, videos = {}, {}
+        for f in plan.regular:
+            link = fmt.message_link(chat, self.db.notif_msg_id(chat, f"fx{f.id}:ft"))
+            if link:
+                links[f.id] = link
+            video = self.db.highlight(f.id)
+            if video:
+                videos[f.id] = video
+        return self._finish(fmt.round_end(rnd, plan.regular, plan.deferred, self.cfg.tz, top, flop, links, videos))
 
     def _ranking(self, key: str, plan: RoundPlan, now: int):
         """Top e flop della giornata: (top, flop), None se non disponibili, "wait" per riprovare più tardi."""
@@ -340,7 +356,7 @@ class Engine:
             return None
         tried, result = self._top_flop.get(key, (0, None))
         if result is None and now - tried >= TOP_FLOP_RETRY:
-            result = self._compute_ranking(plan, now)
+            result = self.compute_ranking(plan, now)
             self._top_flop[key] = (now, result)
         if result is not None:
             return result
@@ -350,7 +366,7 @@ class Engine:
         log.warning("Top e flop non disponibili (voti mancanti): fine giornata inviata senza")
         return None
 
-    def _compute_ranking(self, plan: RoundPlan, now: int):
+    def compute_ranking(self, plan: RoundPlan, now: int):
         scores = []
         for n, fx in enumerate(f for f in plan.regular if f.status == FINISHED):
             self._pause(n)
@@ -367,6 +383,72 @@ class Engine:
             return None
         top, flop = top_flop(scores, self.cfg.top_flop_count)
         return top, flop
+
+    # ================================================================== highlights
+    def _maybe_highlights(self, now: int) -> None:
+        if self.youtube is None or now - self._last_highlights < self.cfg.highlights_interval * 60:
+            return
+        self._last_highlights = now
+        finished = self.db.finished_since(now - self.cfg.highlights_hours * 3600)
+        self.find_highlights(finished, now)
+        self._apply_highlights(finished)
+
+    def find_highlights(self, fixtures: list[Fixture], now: int) -> int:
+        """Cerca gli highlights mancanti delle partite indicate. Restituisce quanti ne ha trovati."""
+        missing = [f for f in fixtures if f.status == FINISHED and not self.db.highlight(f.id)]
+        if not missing:
+            return 0
+        # Di solito basta la prima pagina; dopo una pausa si risale fino all'ultimo controllo riuscito.
+        since = min(f.start_ts for f in missing)
+        if self._highlights_since is not None:
+            since = max(since, self._highlights_since - 3600)
+        try:
+            videos = self.youtube.recent_videos(since)
+        except HighlightsError as exc:
+            self.db.log_event(now, "highlight_error", str(exc))
+            log.warning("Highlights: %s", exc)
+            return 0
+        self._highlights_since = now
+        found = 0
+        for fx in missing:
+            video = find(fx, videos, self.youtube.channels)
+            if video:
+                self.db.save_highlight(fx.id, video.url, video.title, video.channel, now)
+                self.db.log_event(now, "highlight", f"{fx.home}-{fx.away}: {video.url}")
+                log.info("Highlights %s-%s: %s (%s)", fx.home, fx.away, video.url, video.channel)
+                found += 1
+        return found
+
+    def _apply_highlights(self, fixtures: list[Fixture]) -> None:
+        """Aggiunge i video ai messaggi già inviati. Una modifica fallita si ritenta al controllo successivo."""
+        for fx in fixtures:
+            url = self.db.highlight(fx.id)
+            if not url:
+                continue
+            for chat in self.db.enabled_chats():
+                self._edit(chat, f"fx{fx.id}:ft", url, lambda t: fmt.with_highlight(t, url))
+                self._edit(chat, f"{season_of(fx.start_ts)}/r{fx.round}:end", url,
+                           lambda t: fmt.with_round_highlight(t, fx, url))
+
+    def _edit(self, chat: int, key: str, url: str, change: Callable[[str], str]) -> None:
+        current = self.db.editable(chat, key)
+        if chat in self._dead_chats or current is None or url in current[1]:
+            return
+        msg_id, old = current
+        text = change(old)
+        if text == old:
+            return
+        try:
+            self.notifier.edit(chat, msg_id, text)
+        except NotifyEditRejected as exc:
+            self.db.set_text(chat, key, None)  # messaggio cancellato: non si riprova
+            log.warning("Highlights non aggiunti a %s nella chat %s: %s", key, chat, exc)
+            return
+        except NotifyError as exc:
+            log.warning("Modifica di %s nella chat %s fallita: %s (riprovo)", key, chat, exc)
+            return
+        self.db.set_text(chat, key, text)
+        log.info("Highlights aggiunti a %s nella chat %s", key, chat)
 
     # ================================================================== riepilogo admin
     def _admin_summary(self, rnd: int, prefix: str, chats: list[int], now: int) -> None:
@@ -428,6 +510,10 @@ class Engine:
             errors = len(by_kind.get("primary_error", []))
             if errors:
                 lines.append(f"⚠️ Errori di {primary}: {errors}")
+        if self.youtube is not None:
+            errors = len(by_kind.get("highlight_error", []))
+            lines.append(f"🎬 Highlights trovati: {len(by_kind.get('highlight', []))}"
+                         + (f" (errori di YouTube: {errors})" if errors else ""))
         down = len(by_kind.get("source_error", []))
         if down:
             lines.append(f"⚠️ Fonte dati non disponibile: {down} {'volta' if down == 1 else 'volte'}")
@@ -482,7 +568,7 @@ class Engine:
             self.db.log_event(now, "send_error", f"{key} -> {chat}: {exc}")
             log.error("Invio %s alla chat %s fallito: %s (riprovo al prossimo ciclo)", key, chat, exc)
             return
-        self.db.mark(chat, key, "sent", now, msg_id if isinstance(msg_id, int) else None)
+        self.db.mark(chat, key, "sent", now, msg_id if isinstance(msg_id, int) else None, text)
         log.info("Inviato %s alla chat %s", key, chat)
 
     # ================================================================== varie

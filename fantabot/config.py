@@ -110,6 +110,11 @@ class Config:
     # Top e flop a fine giornata
     top_flop_count: int  # 0 = disattivato
     bonus: dict
+    # Highlights su YouTube (spenti senza chiave)
+    youtube_api_key: str | None
+    youtube_channels: tuple[str, ...]
+    highlights_interval: int
+    highlights_hours: int
     # Riepilogo per l'admin a fine giornata
     admin_summary: bool
 
@@ -164,6 +169,11 @@ def load_config(env_file: str | None = ".env", require_telegram: bool = True) ->
     except ValueError as exc:
         raise ConfigError(f"BONUS_MALUS: {exc}") from None
 
+    from .highlights import DEFAULT_CHANNELS
+
+    raw_channels = [c.strip() for c in (_get("YOUTUBE_CHANNELS") or "").split(",") if c.strip()]
+    channels = tuple(c if c.startswith(("@", "UC")) else f"@{c}" for c in raw_channels) or DEFAULT_CHANNELS
+
     return Config(
         telegram_token=token,
         chat_ids=chat_ids,
@@ -196,5 +206,9 @@ def load_config(env_file: str | None = ".env", require_telegram: bool = True) ->
         lineups_deadline=max(0, _int("LINEUPS_DEADLINE", 30)),
         top_flop_count=max(0, _int("TOP_FLOP_COUNT", 3)),
         bonus=bonus,
+        youtube_api_key=_get("YOUTUBE_API_KEY"),
+        youtube_channels=channels,
+        highlights_interval=max(5, _int("HIGHLIGHTS_INTERVAL", 10)),
+        highlights_hours=max(1, _int("HIGHLIGHTS_HOURS", 48)),
         admin_summary=_bool("ADMIN_SUMMARY", True),
     )

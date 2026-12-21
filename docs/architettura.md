@@ -97,6 +97,12 @@ Subito dopo la fine giornata parte il riepilogo per l'admin, costruito dalla tab
 
 Il testo della fine giornata è composto per ogni chat: ogni risultato è un link al resoconto della partita in quella chat (`https://t.me/c/...`), costruito dal `message_id` che Telegram restituisce all'invio e che il bot salva in `notifications.msg_id`. Telegram dà questi link solo per supergruppi e canali.
 
+### Highlights (`highlights.py`)
+
+Con `YOUTUBE_API_KEY`, ogni `HIGHLIGHTS_INTERVAL` minuti il bot legge gli ultimi caricamenti dei canali configurati e cerca le partite finite nelle ultime `HIGHLIGHTS_HOURS` ore che non hanno ancora un video. Un video è valido se è uscito dopo il calcio d'inizio, il titolo contiene "highlights" o "sintesi", la squadra di casa precede subito quella in trasferta e il risultato, se c'è, è quello giusto. Sono esclusi Primavera, femminile e short.
+
+Il video finisce nella tabella `highlights`; poi il bot modifica (`editMessageText`) il resoconto e la fine giornata già inviati, partendo dal testo salvato in `notifications.text`. I messaggi inviati prima della 0.4.0 non hanno il testo salvato e non vengono modificati. Una modifica fallita si riprova al controllo successivo, tranne se il messaggio è stato cancellato. I messaggi che escono dopo il video lo contengono già. Un errore di YouTube non blocca gli altri messaggi.
+
 ### Riga della fonte
 
 Ogni messaggio finisce con `Fonte: SofaScore` o `Fonte: LiveScore` in monospace: la fonte dell'ultima risposta usata per comporlo (incidenti per i resoconti, formazioni per mattino e formazioni, calendario per countdown e inizio).

@@ -195,9 +195,11 @@ Fonte: SofaScore
 - **Top e flop**: i 3 fantavoti più alti e i 3 più bassi della giornata (`TOP_FLOP_COUNT`). Riga: `1. N. Rovella (Lazio) 15 (9 + ⚽ ⚽)`, cioè posizione, giocatore (squadra), **fantavoto** e tra parentesi voto, bonus dopo il `+` e malus dopo il `−`: ⚽ gol, 🅰️ assist, 🟨 ammonizione, 🟥 espulsione, "autogol", "❌ rig. sbagliato", "🧤 rig. parato", "N gol subiti", "porta inviolata". Il voto SofaScore è arrotondato al mezzo punto (8,8 → 9, 8,2 → 8, 9,3 → 9,5). A parità di fantavoto conta il voto SofaScore originale. Valori in [configurazione.md](configurazione.md#top-e-flop). Se i voti SofaScore non sono disponibili la sezione non compare.
 - "Da recuperare": partite rinviate o annullate, e recuperi già fissati con la loro data ("recupero 14/01 alle 18:30").
 
+**Highlights** (solo con `YOUTUBE_API_KEY`): quando il video esce su YouTube il bot modifica i messaggi già inviati, senza nuove notifiche. Nel resoconto aggiunge in fondo `🎬 Highlights`, nella fine giornata un'icona 🎬 a fine riga; entrambi aprono il video. Sky Sport pubblica circa 3 ore dopo il fischio finale.
+
 **Riga della fonte**: in fondo a ogni messaggio, in monospace, `Fonte: SofaScore` o `Fonte: LiveScore`. Si disattiva con `SHOW_SOURCE=false`.
 
-**Riepilogo per l'admin** (`ADMIN_CHAT_ID`, `ADMIN_SUMMARY`): a fine giornata, dal riepilogo precedente. Righe sempre presenti: messaggi inviati e uso di LiveScore. Le altre solo se è successo qualcosa: errori di SofaScore, fonte dati non disponibile, invii falliti, chat non raggiungibili, errori imprevisti, aggiornamenti, avvii del servizio.
+**Riepilogo per l'admin** (`ADMIN_CHAT_ID`, `ADMIN_SUMMARY`): a fine giornata, dal riepilogo precedente. Righe sempre presenti: messaggi inviati e uso di LiveScore (e highlights trovati, se attivi). Le altre solo se è successo qualcosa: errori di SofaScore, fonte dati non disponibile, invii falliti, chat non raggiungibili, errori imprevisti, aggiornamenti, avvii del servizio.
 
 **Avvisi all'admin** (`ADMIN_CHAT_ID`):
 - `⚠️ FantaBot — Aggiornato da 0.2.0 a 0.2.1.` all'avvio dopo un aggiornamento;

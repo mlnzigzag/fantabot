@@ -5,6 +5,7 @@ Tabelle:
   fixtures       partite viste dal bot, con stato e istante di fine rilevato
   notifications  messaggi già inviati (o saltati) per chat: garantisce zero doppioni
   meta           chiave/valore (es. ultimo aggiornamento calendario)
+  highlights     video degli highlights trovati su YouTube, uno per partita
   events         fatti di servizio per il riepilogo all'admin (errori, uso della riserva, avvii)
 """
 from __future__ import annotations
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     status   TEXT    NOT NULL,   -- 'sent' | 'skipped'
     at       INTEGER NOT NULL,
     msg_id   INTEGER,            -- message_id Telegram (per i link al messaggio)
+    text     TEXT,               -- testo inviato (per aggiungere dopo gli highlights)
     PRIMARY KEY (chat_id, key)
 );
 CREATE TABLE IF NOT EXISTS meta (
@@ -54,6 +56,13 @@ CREATE TABLE IF NOT EXISTS events (
     detail  TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_events_at ON events(at);
+CREATE TABLE IF NOT EXISTS highlights (
+    fixture_id  INTEGER PRIMARY KEY,
+    url         TEXT    NOT NULL,
+    title       TEXT    NOT NULL,
+    channel     TEXT    NOT NULL,
+    found_at    INTEGER NOT NULL
+);
 """
 
 _UNPLAYED_SQL = ",".join(f"'{s}'" for s in sorted(UNPLAYED))
@@ -81,6 +90,9 @@ class DB:
         if "msg_id" not in cols:  # versione 3 (0.3.2): message_id dei messaggi inviati
             with self.conn:
                 self.conn.execute("ALTER TABLE notifications ADD COLUMN msg_id INTEGER")
+        if "text" not in cols:  # versione 4 (0.4.0): testo dei messaggi inviati
+            with self.conn:
+                self.conn.execute("ALTER TABLE notifications ADD COLUMN text TEXT")
         if int(self.meta_get("schema") or 1) >= 2:
             return
         old = re.compile(r"^r\d+:")
@@ -187,6 +199,8 @@ class DB:
                 self.conn.execute("UPDATE fixtures SET id = ? WHERE id = ?", (new_id, old_id))
             self.conn.execute("UPDATE OR IGNORE notifications SET key = ? WHERE key = ?", (new_key, old_key))
             self.conn.execute("DELETE FROM notifications WHERE key = ?", (old_key,))
+            self.conn.execute("UPDATE OR IGNORE highlights SET fixture_id = ? WHERE fixture_id = ?", (new_id, old_id))
+            self.conn.execute("DELETE FROM highlights WHERE fixture_id = ?", (old_id,))
 
     def fixtures_by_round(self, rnd: int) -> list[Fixture]:
         rows = self.conn.execute("SELECT * FROM fixtures WHERE round = ? ORDER BY start_ts, id", (rnd,))
@@ -226,17 +240,29 @@ class DB:
         r = self.conn.execute("SELECT at FROM notifications WHERE chat_id = ? AND key = ?", (chat_id, key)).fetchone()
         return r["at"] if r else None
 
-    def mark(self, chat_id: int, key: str, status: str, now: int, msg_id: int | None = None) -> None:
+    def mark(self, chat_id: int, key: str, status: str, now: int, msg_id: int | None = None,
+             text: str | None = None) -> None:
         with self.conn:
             self.conn.execute(
-                "INSERT OR REPLACE INTO notifications(chat_id, key, status, at, msg_id) VALUES (?,?,?,?,?)",
-                (chat_id, key, status, now, msg_id),
+                "INSERT OR REPLACE INTO notifications(chat_id, key, status, at, msg_id, text) VALUES (?,?,?,?,?,?)",
+                (chat_id, key, status, now, msg_id, text),
             )
 
     def notif_msg_id(self, chat_id: int, key: str) -> int | None:
         r = self.conn.execute("SELECT msg_id FROM notifications WHERE chat_id = ? AND key = ?",
                               (chat_id, key)).fetchone()
         return r["msg_id"] if r else None
+
+    def editable(self, chat_id: int, key: str) -> tuple[int, str] | None:
+        """(message_id, testo) di un messaggio inviato, se il bot può ancora modificarlo."""
+        r = self.conn.execute("SELECT msg_id, text FROM notifications WHERE chat_id = ? AND key = ? "
+                              "AND status = 'sent' AND msg_id IS NOT NULL AND text IS NOT NULL",
+                              (chat_id, key)).fetchone()
+        return (r["msg_id"], r["text"]) if r else None
+
+    def set_text(self, chat_id: int, key: str, text: str | None) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE notifications SET text = ? WHERE chat_id = ? AND key = ?", (text, chat_id, key))
 
     def notifications(self, chat_id: int | None = None) -> list[sqlite3.Row]:
         if chat_id is None:
@@ -249,6 +275,22 @@ class DB:
             "SELECT status, COUNT(*) AS n FROM notifications WHERE at > ? AND at <= ? AND chat_id IS NOT ? "
             "GROUP BY status", (ts_from, ts_to, exclude_chat))
         return {r["status"]: r["n"] for r in rows}
+
+    # ------------------------------------------------------------------ highlights
+    def finished_since(self, ts_from: int) -> list[Fixture]:
+        """Partite finite con calcio d'inizio da ts_from in poi."""
+        rows = self.conn.execute("SELECT * FROM fixtures WHERE status = ? AND start_ts >= ? ORDER BY start_ts, id",
+                                 (FINISHED, ts_from))
+        return [self._row_to_fixture(r) for r in rows]
+
+    def highlight(self, fixture_id: int) -> str | None:
+        r = self.conn.execute("SELECT url FROM highlights WHERE fixture_id = ?", (fixture_id,)).fetchone()
+        return r["url"] if r else None
+
+    def save_highlight(self, fixture_id: int, url: str, title: str, channel: str, now: int) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO highlights(fixture_id, url, title, channel, found_at) "
+                              "VALUES (?,?,?,?,?)", (fixture_id, url, title, channel, now))
 
     # ------------------------------------------------------------------ events
     def log_event(self, at: int, kind: str, detail: str = "") -> None:

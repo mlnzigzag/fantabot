@@ -12,6 +12,8 @@ Bot Telegram per gruppi di fantacalcio: segue la giornata di **Serie A** e avvis
 | Fine dell'ultima partita | 🏁 giornata terminata: risultati, top e flop per fantavoto (voto SofaScore + bonus/malus), partite da recuperare |
 | Fine giornata, in privato all'admin | 📊 riepilogo di servizio: messaggi, uso di LiveScore, errori, aggiornamenti |
 
+Con una chiave YouTube, i link agli **highlights ufficiali** (Lega Serie A, Sky Sport, DAZN) vengono aggiunti ai messaggi già inviati appena il video esce: in fondo al resoconto e come icona 🎬 accanto al risultato nella fine giornata. Vedi [docs/configurazione.md](docs/configurazione.md#highlights-su-youtube).
+
 In fondo a ogni messaggio una riga in monospace dice da quale fonte arrivano i dati (`Fonte: SofaScore` o `Fonte: LiveScore`).
 
 Orari e intervalli sono configurabili. Esempi completi in [docs/messaggi.md](docs/messaggi.md).
@@ -51,6 +53,8 @@ python -m fantabot run           # avvio
 | `notify-admin TESTO` | invia un avviso a `ADMIN_CHAT_ID` (usato dall'aggiornamento automatico) |
 | `preview ID [--round N] [--source livescore]` | stampa il resoconto di una partita reale senza inviarlo |
 | `preview-round [--round N] [--source livescore]` | stampa indisponibili, formazioni ufficiali già uscite e fine giornata con top e flop, senza inviarli |
+| `repost-round [--round N] [--dry-run]` | rimanda a `ADMIN_CHAT_ID` la fine dell'ultima giornata, con top e flop, link ai resoconti e highlights (`--dry-run` stampa soltanto) |
+| `highlights-check` | verifica chiave e canali YouTube e mostra i video trovati per l'ultima giornata |
 | `record N` | salva la giornata N (partite, incidenti e formazioni) in `DATA_DIR/replay/` |
 | `replay FILE [--telegram] [--speed X]` | riproduce una giornata salvata con orologio simulato |
 
@@ -73,6 +77,7 @@ Opzione globale: `--env PERCORSO` per usare un file di configurazione diverso da
 fantabot/
   __main__.py          riga di comando
   config.py            lettura .env
+  highlights.py        video su YouTube: client e abbinamento alle partite
   engine.py            logica: aggiornamento, controllo partite, invio messaggi
   db.py                SQLite
   formatter.py         testi dei messaggi

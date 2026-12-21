@@ -298,14 +298,18 @@ def message_link(chat_id: int, msg_id: int | None) -> str | None:
 
 
 def round_end(rnd: int, regular: list[Fixture], deferred: list[Fixture], tz: ZoneInfo,
-              top: list | None = None, flop: list | None = None, links: dict[int, str] | None = None) -> str:
-    """links: id partita -> link al suo resoconto; il risultato diventa un link (un tocco e si torna su)."""
+              top: list | None = None, flop: list | None = None, links: dict[int, str] | None = None,
+              videos: dict[int, str] | None = None) -> str:
+    """links: id partita -> link al suo resoconto; il risultato diventa un link (un tocco e si torna su).
+    videos: id partita -> highlights su YouTube; icona a fine riga."""
     out = [f"🏁 <b>{round_label(rnd).capitalize()} terminata</b>", ""]
     for f in regular:
         if f.status != FINISHED:
             continue
         link = (links or {}).get(f.id)
-        out.append(f'<a href="{escape(link)}">{score_line(f)}</a>' if link else score_line(f))
+        line = f'<a href="{escape(link)}">{score_line(f)}</a>' if link else score_line(f)
+        video = (videos or {}).get(f.id)
+        out.append(line + _video_icon(video) if video else line)
     if top and flop:
         out.extend(top_flop_block(top, flop))
     if deferred:
@@ -331,9 +335,32 @@ def admin_summary(rnd: int, since: int, until: int, tz: ZoneInfo, lines: list[st
     return "\n".join(head + lines)
 
 
+# --------------------------------------------------------------------------- highlights
+
+_FOOTER = "\n\n<code>Fonte: "
+
+
+def _video_icon(url: str) -> str:
+    return f' <a href="{escape(url)}">🎬</a>'
+
+
+def with_highlight(text: str, url: str) -> str:
+    """Aggiunge il link agli highlights in fondo al resoconto, prima della riga della fonte."""
+    body, sep, source = text.rpartition(_FOOTER)
+    if not sep:
+        body, source = text, ""
+    return f'{body}\n\n🎬 <a href="{escape(url)}">Highlights</a>{sep}{source}'
+
+
+def with_round_highlight(text: str, fx: Fixture, url: str) -> str:
+    """Aggiunge l'icona del video alla riga della partita nel messaggio di fine giornata già inviato."""
+    row = re.compile(rf"^(?:<a [^>]*>)?{re.escape(score_line(fx))}(?:</a>)?$", re.M)
+    return row.sub(lambda m: m.group(0) + _video_icon(url), text, count=1)
+
+
 def with_source(text: str, source: str | None) -> str:
     """Riga in monospace in fondo al messaggio con la fonte dei dati."""
-    return f"{text}\n\n<code>Fonte: {_e(source)}</code>" if source else text
+    return f"{text}{_FOOTER}{_e(source)}</code>" if source else text
 
 
 _TAGS = re.compile(r"</?(b|i|code)>|<blockquote[^>]*>|</blockquote>|<a [^>]*>|</a>")
