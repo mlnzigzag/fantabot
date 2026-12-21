@@ -12,7 +12,7 @@ Bot Telegram per gruppi di fantacalcio: segue la giornata di **Serie A** e avvis
 | Fine dell'ultima partita | 🏁 giornata terminata: risultati, top e flop per fantavoto (voto SofaScore + bonus/malus), partite da recuperare |
 | Fine giornata, in privato all'admin | 📊 riepilogo di servizio: messaggi, uso di LiveScore, errori, aggiornamenti |
 
-Con una chiave YouTube, i link agli **highlights ufficiali** (Lega Serie A, Sky Sport, DAZN) vengono aggiunti ai messaggi già inviati appena il video esce: in fondo al resoconto e come icona 🎬 accanto al risultato nella fine giornata. Vedi [docs/configurazione.md](docs/configurazione.md#highlights-su-youtube).
+Con una chiave YouTube, i link agli **highlights ufficiali** (Sky Sport, DAZN) vengono aggiunti ai messaggi già inviati appena il video esce: in fondo al resoconto e come icona 🎬 accanto al risultato nella fine giornata. Vedi [docs/configurazione.md](docs/configurazione.md#highlights-su-youtube).
 
 In fondo a ogni messaggio una riga in monospace dice da quale fonte arrivano i dati (`Fonte: SofaScore` o `Fonte: LiveScore`).
 

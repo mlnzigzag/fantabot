@@ -120,7 +120,7 @@ Entrano in classifica solo i giocatori con un voto SofaScore (SofaScore non vota
 | Variabile | Default | Descrizione |
 |---|---|---|
 | `YOUTUBE_API_KEY` | vuoto | Chiave della YouTube Data API v3. Vuota = highlights disattivati. |
-| `YOUTUBE_CHANNELS` | `@seriea,@skysport,@DAZNItalia` | Canali in cui cercare, in ordine di preferenza: handle `@...` o id `UC...`. |
+| `YOUTUBE_CHANNELS` | `@skysport,@daznit` | Canali in cui cercare, in ordine di preferenza: handle `@...` o id `UC...`. I video bloccati in Italia vengono scartati: per questo il canale della Lega (`@seriea`) non è tra i default. |
 | `HIGHLIGHTS_INTERVAL` | `10` | Minuti tra una ricerca e l'altra (minimo 5). Si cerca solo se manca il video di una partita finita. |
 | `HIGHLIGHTS_HOURS` | `48` | Ore dal calcio d'inizio dopo le quali si smette di cercare. |
 

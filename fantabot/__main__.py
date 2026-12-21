@@ -257,7 +257,7 @@ def cmd_repost_round(cfg: Config, args) -> int:
 
 def cmd_highlights_check(cfg: Config, args) -> int:
     """Verifica chiave e canali YouTube, senza inviare né salvare video."""
-    from .highlights import HighlightsError, find
+    from .highlights import HighlightsError, find, matches
 
     db = DB(cfg.db_path)
     youtube = _youtube(cfg, db)
@@ -283,6 +283,14 @@ def cmd_highlights_check(cfg: Config, args) -> int:
         for v in got[:3]:
             print(f"    {fmt.when_it(v.published, cfg.tz)}  {v.title}")
     if latest:
+        candidates = [v for v in videos if any(matches(f, v) for f in latest[1].regular)]
+        try:
+            videos = youtube.viewable(candidates)
+        except HighlightsError as exc:
+            print(f"Verifica della visibilità in Italia: ERRORE {exc}")
+            return 1
+        if len(videos) < len(candidates):
+            print(f"\nScartati perché non visibili in Italia: {len(candidates) - len(videos)}")
         print(f"\n{fmt.round_label(latest[0]).capitalize()}:")
         for f in latest[1].regular:
             v = find(f, videos, youtube.channels)

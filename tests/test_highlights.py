@@ -121,6 +121,15 @@ def test_client_paginates_caches_and_hides_key():
     assert "SECRET" not in str(exc.value)
 
 
+def test_viewable_in_italy():
+    yt = YouTubeClient("K", ("@skysport",))
+    rules = {"a": {}, "b": {"regionRestriction": {"blocked": ["IT", "FR"]}},
+             "c": {"regionRestriction": {"allowed": ["IT"]}}, "d": {"regionRestriction": {"allowed": ["US"]}}}
+    yt._session = _Session(_Resp({"items": [{"id": k, "contentDetails": r} for k, r in rules.items()]}))
+    assert [v.video_id for v in yt.viewable([_v("x", vid=i) for i in "abcde"])] == ["a", "c"]  # e: rimosso
+    assert yt.viewable([]) == []
+
+
 # ---------------------------------------------------------------- testi
 def test_with_highlight_before_source():
     text = fmt.with_source("🏁 resoconto", "SofaScore")
@@ -157,12 +166,16 @@ class Tg:
 
 class FakeYT:
     channels = ["@seriea"]
+    blocked = ()
 
     def __init__(self):
         self.videos, self.calls, self.error = [], 0, None
 
     def channel_videos(self, handle, since=None):
         return self.videos
+
+    def viewable(self, videos):
+        return [v for v in videos if v.video_id not in self.blocked]
 
     def recent_videos(self, since=None):
         self.calls += 1
@@ -212,6 +225,28 @@ def test_highlights_edit_sent_messages(played):
     assert len(tg.messages) == sent and tg.edits == 2
     _next(engine, clock)  # niente modifiche ripetute
     assert tg.edits == 2
+
+
+def test_channel_removed_replaces_link(played):
+    engine, db, tg, yt, clock = played
+    fx = db.finished_since(clock.now() - 48 * 3600)[-1]
+    yt.videos = [_video_for(fx)]
+    _next(engine, clock)
+    yt.channels = ["@skysport"]
+    yt.videos = [replace(_video_for(fx), video_id="sky", channel="@skysport")]
+    engine = Engine(engine.cfg, db, engine.provider, tg, clock, youtube=yt)  # riavvio
+    _next(engine, clock)
+    for key, n in ((f"fx{fx.id}:ft", 1), ("2026/r15:end", 1)):
+        text = tg.messages[db.notif_msg_id(CHAT, key)]
+        assert text.count("youtube.com") == n and "watch?v=sky" in text
+
+
+def test_blocked_video_is_ignored(played):
+    engine, db, tg, yt, clock = played
+    fx = db.finished_since(clock.now() - 48 * 3600)[-1]
+    yt.videos, yt.blocked = [_video_for(fx)], (f"v{fx.id}",)
+    _next(engine, clock)
+    assert db.highlight(fx.id) is None and tg.edits == 0
 
 
 def test_edit_failures(played):

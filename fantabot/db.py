@@ -287,6 +287,11 @@ class DB:
         r = self.conn.execute("SELECT url FROM highlights WHERE fixture_id = ?", (fixture_id,)).fetchone()
         return r["url"] if r else None
 
+    def drop_highlights_except(self, channels: list[str]) -> None:
+        with self.conn:
+            self.conn.execute(f"DELETE FROM highlights WHERE channel NOT IN ({','.join('?' * len(channels))})",
+                              tuple(channels))
+
     def save_highlight(self, fixture_id: int, url: str, title: str, channel: str, now: int) -> None:
         with self.conn:
             self.conn.execute("INSERT OR REPLACE INTO highlights(fixture_id, url, title, channel, found_at) "

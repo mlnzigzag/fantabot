@@ -4,8 +4,9 @@ Per risparmiare quota non si usa la ricerca (search.list: 100 unità a chiamata)
 ultimi caricamenti dei canali ufficiali (playlistItems.list: 1 unità a canale), poi si cerca la
 partita nei titoli. Quota gratuita: 10.000 unità al giorno; il bot ne usa poche centinaia.
 
-  /channels?part=contentDetails&forHandle=@seriea   -> playlist "uploads" del canale (una volta sola)
+  /channels?part=contentDetails&forHandle=@skysport   -> playlist "uploads" del canale (una volta sola)
   /playlistItems?part=snippet,contentDetails&playlistId=UU...  -> 50 video a pagina: titolo, data, videoId
+  /videos?part=contentDetails&id=...                -> regionRestriction, solo per i video abbinati a una partita
 
 Titoli tipici: "LAZIO-INTER 0-3 | EXTENDED HIGHLIGHTS | SERIE A 2025/26" (Lega Serie A),
 "Milan-Atalanta 3-2: gol e highlights" (Sky Sport, circa 3 ore dopo il fischio finale).
@@ -25,7 +26,9 @@ from .models import Fixture
 log = logging.getLogger(__name__)
 
 API = "https://www.googleapis.com/youtube/v3"
-DEFAULT_CHANNELS = ("@seriea", "@skysport", "@DAZNItalia")
+# @seriea (Lega Serie A) resta fuori: i suoi highlights non sono visibili dall'Italia.
+DEFAULT_CHANNELS = ("@skysport", "@daznit")
+REGION = "IT"  # i video bloccati in questo Paese vengono scartati
 _KEYWORDS = {"highlight", "highlights", "sintesi"}
 _EXCLUDE = {"primavera", "femminile", "women", "u19", "u20", "under", "short", "shorts", "futuro"}
 _NOISE = {"ac", "as", "ssc", "ss", "us", "fc", "cfc", "afc", "acf", "calcio", "hellas", "sc", "1907", "1909", "1913"}
@@ -157,6 +160,18 @@ class YouTubeClient:
                 break
             page = {"pageToken": token}
         return out
+
+    def viewable(self, videos: list[Video]) -> list[Video]:
+        """Solo i video visibili in Italia (regionRestriction) e ancora online. 1 unità ogni 50 video."""
+        ok = set()
+        for i in range(0, len(videos), 50):
+            ids = ",".join(v.video_id for v in videos[i:i + 50])
+            for item in self._get("videos", part="contentDetails", id=ids).get("items") or []:
+                rule = (item.get("contentDetails") or {}).get("regionRestriction") or {}
+                if REGION in rule.get("blocked", []) or ("allowed" in rule and REGION not in rule["allowed"]):
+                    continue
+                ok.add(item["id"])
+        return [v for v in videos if v.video_id in ok]
 
     def recent_videos(self, since: int | None = None) -> list[Video]:
         """Ultimi caricamenti di tutti i canali. Un canale in errore non blocca gli altri."""

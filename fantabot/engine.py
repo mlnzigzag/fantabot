@@ -28,7 +28,7 @@ from .fantavoto import match_scores, top_flop
 from .clock import Clock
 from .config import Config
 from .db import DB
-from .highlights import HighlightsError, find
+from .highlights import HighlightsError, find, matches
 from .models import FINISHED, UNPLAYED, Fixture, season_of
 from .notifier import NotifyEditRejected, NotifyError, NotifyPermanentError
 from .providers.base import Provider, ProviderError
@@ -104,6 +104,8 @@ class Engine:
         self.heartbeat_path = heartbeat_path
         self.request_pause = request_pause  # secondi tra richieste in serie (indisponibili, top e flop)
         self.youtube = youtube  # YouTubeClient, None = highlights spenti
+        if youtube is not None:  # video di canali tolti da YOUTUBE_CHANNELS: si cercano di nuovo
+            db.drop_highlights_except(youtube.channels)
         self._last_highlights = 0  # ultimo controllo
         self._highlights_since: int | None = None  # ultimo controllo riuscito
         self._last_poll = 0
@@ -403,7 +405,8 @@ class Engine:
         if self._highlights_since is not None:
             since = max(since, self._highlights_since - 3600)
         try:
-            videos = self.youtube.recent_videos(since)
+            videos = [v for v in self.youtube.recent_videos(since) if any(matches(f, v) for f in missing)]
+            videos = self.youtube.viewable(videos)
         except HighlightsError as exc:
             self.db.log_event(now, "highlight_error", str(exc))
             log.warning("Highlights: %s", exc)

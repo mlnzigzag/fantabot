@@ -338,6 +338,7 @@ def admin_summary(rnd: int, since: int, until: int, tz: ZoneInfo, lines: list[st
 # --------------------------------------------------------------------------- highlights
 
 _FOOTER = "\n\n<code>Fonte: "
+_HIGHLIGHT = re.compile(r'\n\n🎬 <a href="[^"]*">Highlights</a>')
 
 
 def _video_icon(url: str) -> str:
@@ -345,7 +346,9 @@ def _video_icon(url: str) -> str:
 
 
 def with_highlight(text: str, url: str) -> str:
-    """Aggiunge il link agli highlights in fondo al resoconto, prima della riga della fonte."""
+    """Aggiunge il link agli highlights in fondo al resoconto, prima della riga della fonte.
+    Se c'è già un altro video, lo sostituisce."""
+    text = _HIGHLIGHT.sub("", text)
     body, sep, source = text.rpartition(_FOOTER)
     if not sep:
         body, source = text, ""
@@ -354,8 +357,8 @@ def with_highlight(text: str, url: str) -> str:
 
 def with_round_highlight(text: str, fx: Fixture, url: str) -> str:
     """Aggiunge l'icona del video alla riga della partita nel messaggio di fine giornata già inviato."""
-    row = re.compile(rf"^(?:<a [^>]*>)?{re.escape(score_line(fx))}(?:</a>)?$", re.M)
-    return row.sub(lambda m: m.group(0) + _video_icon(url), text, count=1)
+    row = re.compile(rf"^(?:<a [^>]*>)?{re.escape(score_line(fx))}(?:</a>)?(?P<old> <a [^>]*>🎬</a>)?$", re.M)
+    return row.sub(lambda m: m.group(0).removesuffix(m.group("old") or "") + _video_icon(url), text, count=1)
 
 
 def with_source(text: str, source: str | None) -> str:
