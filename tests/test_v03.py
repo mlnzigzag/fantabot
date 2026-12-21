@@ -147,15 +147,36 @@ def test_fantavoto():
     ]
     scores = {s.name: s for s in match_scores(fx, Lineups(True, home, away), inc, DEFAULT_BONUS)}
     assert "NR" not in scores  # senza voto
-    assert (scores["LM"].total, scores["LM"].events) == (13.5, ["⚽", "⚽"])
-    assert (scores["NB"].total, scores["NB"].events) == (10.3, ["⚽", "🅰️", "🟨"])
-    assert (scores["KB"].total, scores["KB"].events) == (3.5, ["autogol"])
-    assert (scores["GK"].total, scores["GK"].events) == (10.5, ["🧤 rig. parato", "porta inviolata"])
-    assert (scores["PER"].total, scores["PER"].events) == (2.8, ["3 gol subiti"])
-    assert (scores["PC"].total, scores["PC"].events) == (4.0, ["🟥"])
-    assert (scores["CA"].total, scores["CA"].events) == (2.5, ["❌ rig. sbagliato"])
+    # voto arrotondato al mezzo punto (6,8 → 7; 5,8 → 6), poi bonus/malus
+    assert (scores["LM"].total, scores["LM"].tokens) == (13.5, ["⚽", "⚽"])
+    assert (scores["NB"].vote, scores["NB"].total, scores["NB"].tokens) == (7.0, 10.5, ["⚽", "🅰️", "🟨"])
+    assert (scores["KB"].total, scores["KB"].tokens) == (3.5, ["autogol"])
+    assert (scores["GK"].total, scores["GK"].tokens) == (10.5, ["🧤 rig. parato", "porta inviolata"])
+    assert (scores["PER"].total, scores["PER"].tokens) == (3.0, ["3 gol subiti"])
+    assert (scores["PC"].total, scores["PC"].tokens) == (4.0, ["🟥"])
+    assert (scores["CA"].total, scores["CA"].tokens) == (2.5, ["❌ rig. sbagliato"])
     top, flop = top_flop(list(scores.values()), 2)
-    assert [s.name for s in top] == ["LM", "GK"] and [s.name for s in flop] == ["CA", "PER"]
+    # NB e GK a 10,5: passa avanti il voto SofaScore originale più alto (6,8 contro 6,5)
+    assert [s.name for s in top] == ["LM", "NB"] and [s.name for s in flop] == ["CA", "PER"]
+
+
+def test_half_point():
+    from fantabot.fantavoto import half_point
+
+    assert [half_point(x) for x in (8.8, 8.2, 9.3, 8.7, 8.75, 6.0, 4.5, 6.25)] == [9, 8, 9.5, 8.5, 9, 6, 4.5, 6.5]
+
+
+def test_score_row():
+    from fantabot.fantavoto import Score
+
+    rows = fmt.top_flop_block(
+        [Score("N. Rovella", "Lazio", 8.8, 9.0, 15.0, [("⚽", 3), ("⚽", 3)]),
+         Score("X", "Y", 7.2, 7.0, 7.5, [("🟨", -0.5), ("🅰️", 1)])],
+        [Score("L. Palmisani", "Frosinone", 4.5, 4.5, -1.5, [("6 gol subiti", -6)])])
+    assert rows[1] == "🔝 <b>Top</b> (voto + bonus/malus)"
+    assert rows[2] == "1. N. Rovella (Lazio) <b>15</b> (9 + ⚽ ⚽)"
+    assert rows[3] == "2. X (Y) <b>7,5</b> (7 + 🅰️ − 🟨)"
+    assert rows[-1] == "1. L. Palmisani (Frosinone) <b>−1,5</b> (4,5 − 6 gol subiti)"
 
 
 def test_clean_sheet_needs_full_match():
@@ -221,7 +242,7 @@ def test_replay_morning_absentees_and_top_flop(cfg, sample_path):
     assert "<i>Torino</i>: ⛔ R. Rodríguez · 🚑 A. Cacciamani, R. Belghali" in morning
     assert "Bisseck" not in morning  # scelta del club: non è infortunio né squalifica
     end = next(t for k, t in texts.items() if "terminata" in k)
-    assert "1. F. Ghedjemis (Frosinone) <b>12,1</b> · voto 8,1 · ⚽ 🅰️" in end
+    assert "1. F. Ghedjemis (Frosinone) <b>12</b> (8 + ⚽ 🅰️)" in end
     assert "L. Perri (Torino)" not in end.split("🔻")[1]  # rigore parato: 6,6 − 3 + 3
     assert end.index("🔻 <b>Flop</b>") < end.index("Da recuperare")
     assert all(t.endswith("<code>Fonte: SofaScore</code>") for _, _, t in notifier.sent)
@@ -415,3 +436,51 @@ def test_admin_summary_not_for_old_round_end(cfg, sample_path):
     engine2.tick()
     assert not [1 for _, chat, _ in notifier.sent if chat == 999]
     assert db.notif_status(999, "2026/r15:admin") == "skipped"
+
+
+
+# ---------------------------------------------------------------- link ai resoconti
+def test_message_link():
+    assert fmt.message_link(-1001234567890, 42) == "https://t.me/c/1234567890/42"
+    assert fmt.message_link(-5418953550, 42) is None  # gruppo base: Telegram non ha link ai messaggi
+    assert fmt.message_link(-1001234567890, None) is None
+
+
+class IdCollector(Collector):
+    def send(self, chat_id, text):
+        super().send(chat_id, text)
+        return 1000 + len(self.sent)
+
+
+def test_round_end_links_to_reports(cfg, sample_path):
+    start = _ts(cfg, "2026-12-11 00:00")
+    clock = SimClock(start)
+    db = DB(":memory:")
+    db.sync_chats([-1001234567890, -5418953550], start)
+    notifier = IdCollector(clock)
+    engine = Engine(cfg, db, ReplayProvider(sample_path, clock), notifier, clock)
+    _run(engine, clock, _ts(cfg, "2026-12-13 19:00"))
+    sg, basic = -1001234567890, -5418953550
+    ft = db.notif_msg_id(sg, "fx16285120:ft")
+    assert ft and db.notif_msg_id(sg, "2026/r15:end")
+    end_sg = next(t for _, c, t in notifier.sent if c == sg and "terminata" in t)
+    end_basic = next(t for _, c, t in notifier.sent if c == basic and "terminata" in t)
+    assert f'<a href="https://t.me/c/1234567890/{ft}">Inter 3–3 Torino</a>' in end_sg
+    assert "<a " not in end_basic and "\nInter 3–3 Torino\n" in end_basic
+    assert "Inter 3–3 Torino" in fmt.to_plain(end_sg) and "href" not in fmt.to_plain(end_sg)
+
+
+def test_db_adds_msg_id_column(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE notifications (chat_id INTEGER, key TEXT, status TEXT, at INTEGER, "
+                 "PRIMARY KEY (chat_id, key))")
+    conn.execute("INSERT INTO notifications VALUES (1, '2026/r15:end', 'sent', 5)")
+    conn.commit()
+    conn.close()
+    db = DB(path)
+    assert db.notif_status(1, "2026/r15:end") == "sent" and db.notif_msg_id(1, "2026/r15:end") is None
+    db.mark(1, "fx1:ft", "sent", 6, 77)
+    assert db.notif_msg_id(1, "fx1:ft") == 77

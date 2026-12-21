@@ -99,7 +99,7 @@ Le formazioni escono circa 60 minuti prima di ogni partita. Il bot le controlla 
 | `TOP_FLOP_COUNT` | `3` | Giocatori per lista nel messaggio di fine giornata. `0` disattiva. |
 | `BONUS_MALUS` | vuoto | Valori dei bonus/malus da cambiare, es. `gol=3,assist=0.5`. Le voci non indicate restano al default. |
 
-La classifica è per **fantavoto** = voto SofaScore + bonus/malus. Default:
+La classifica è per **fantavoto** = voto SofaScore arrotondato al mezzo punto (8,8 → 9, 8,2 → 8, 9,3 → 9,5) + bonus/malus. Default:
 
 | Voce | Valore | Note |
 |---|---|---|

@@ -118,15 +118,15 @@ Udinese 2–3 Frosinone
 Lazio 2–1 Roma
 Inter 3–3 Torino
 
-🔝 Top (fantavoto · voto SofaScore · bonus/malus)
-1. F. Ghedjemis (Frosinone) 12,1 · voto 8,1 · ⚽ 🅰️
-2. L. Martínez (Inter) 10,7 · voto 7,7 · ⚽
-3. M. Zaccagni (Lazio) 10,6 · voto 7,6 · ⚽
+🔝 Top (voto + bonus/malus)
+1. F. Ghedjemis (Frosinone) 12 (8 + ⚽ 🅰️)
+2. L. Martínez (Inter) 10,5 (7,5 + ⚽)
+3. M. Zaccagni (Lazio) 10,5 (7,5 + ⚽)
 
 🔻 Flop
-1. M. Okoye (Udinese) 2,9 · voto 5,9 · 3 gol subiti
-2. J. Martínez (Inter) 3,1 · voto 6,1 · 3 gol subiti
-3. C. Kabasele (Inter) 3,6 · voto 5,6 · autogol
+1. M. Okoye (Udinese) 3 (6 − 3 gol subiti)
+2. J. Martínez (Inter) 3 (6 − 3 gol subiti)
+3. C. Kabasele (Inter) 3,5 (5,5 − autogol)
 
 ⏳ Da recuperare
 Juventus – Monza (rinviata)
@@ -191,7 +191,8 @@ Fonte: SofaScore
 
 **Fine giornata**
 - Risultati di tutte le partite giocate nel weekend della giornata.
-- **Top e flop**: i 3 fantavoti più alti e i 3 più bassi della giornata (`TOP_FLOP_COUNT`). Riga: posizione, giocatore (squadra), **fantavoto**, voto SofaScore, bonus/malus: ⚽ gol, 🅰️ assist, 🟨 ammonizione, 🟥 espulsione, "autogol", "❌ rig. sbagliato", "🧤 rig. parato", "N gol subiti", "porta inviolata". A parità di fantavoto conta il voto. Valori in [configurazione.md](configurazione.md#top-e-flop). Se i voti SofaScore non sono disponibili la sezione non compare.
+- **Link ai resoconti**: ogni risultato è un link al resoconto di quella partita nella stessa chat, così con un tocco si torna al tabellino. Telegram dà link ai messaggi solo nei **supergruppi** e nei canali (id che inizia con `-100`): in un gruppo base i risultati restano testo semplice. Mancano anche per i resoconti inviati prima della 0.3.2.
+- **Top e flop**: i 3 fantavoti più alti e i 3 più bassi della giornata (`TOP_FLOP_COUNT`). Riga: `1. N. Rovella (Lazio) 15 (9 + ⚽ ⚽)`, cioè posizione, giocatore (squadra), **fantavoto** e tra parentesi voto, bonus dopo il `+` e malus dopo il `−`: ⚽ gol, 🅰️ assist, 🟨 ammonizione, 🟥 espulsione, "autogol", "❌ rig. sbagliato", "🧤 rig. parato", "N gol subiti", "porta inviolata". Il voto SofaScore è arrotondato al mezzo punto (8,8 → 9, 8,2 → 8, 9,3 → 9,5). A parità di fantavoto conta il voto SofaScore originale. Valori in [configurazione.md](configurazione.md#top-e-flop). Se i voti SofaScore non sono disponibili la sezione non compare.
 - "Da recuperare": partite rinviate o annullate, e recuperi già fissati con la loro data ("recupero 14/01 alle 18:30").
 
 **Riga della fonte**: in fondo a ogni messaggio, in monospace, `Fonte: SofaScore` o `Fonte: LiveScore`. Si disattiva con `SHOW_SOURCE=false`.

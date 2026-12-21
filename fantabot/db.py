@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     key      TEXT    NOT NULL,
     status   TEXT    NOT NULL,   -- 'sent' | 'skipped'
     at       INTEGER NOT NULL,
+    msg_id   INTEGER,            -- message_id Telegram (per i link al messaggio)
     PRIMARY KEY (chat_id, key)
 );
 CREATE TABLE IF NOT EXISTS meta (
@@ -76,6 +77,10 @@ class DB:
 
         Le chiavi vecchie ("r16:end") prendono la stagione dall'istante in cui sono state registrate.
         """
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(notifications)")}
+        if "msg_id" not in cols:  # versione 3 (0.3.2): message_id dei messaggi inviati
+            with self.conn:
+                self.conn.execute("ALTER TABLE notifications ADD COLUMN msg_id INTEGER")
         if int(self.meta_get("schema") or 1) >= 2:
             return
         old = re.compile(r"^r\d+:")
@@ -221,12 +226,17 @@ class DB:
         r = self.conn.execute("SELECT at FROM notifications WHERE chat_id = ? AND key = ?", (chat_id, key)).fetchone()
         return r["at"] if r else None
 
-    def mark(self, chat_id: int, key: str, status: str, now: int) -> None:
+    def mark(self, chat_id: int, key: str, status: str, now: int, msg_id: int | None = None) -> None:
         with self.conn:
             self.conn.execute(
-                "INSERT OR REPLACE INTO notifications(chat_id, key, status, at) VALUES (?,?,?,?)",
-                (chat_id, key, status, now),
+                "INSERT OR REPLACE INTO notifications(chat_id, key, status, at, msg_id) VALUES (?,?,?,?,?)",
+                (chat_id, key, status, now, msg_id),
             )
+
+    def notif_msg_id(self, chat_id: int, key: str) -> int | None:
+        r = self.conn.execute("SELECT msg_id FROM notifications WHERE chat_id = ? AND key = ?",
+                              (chat_id, key)).fetchone()
+        return r["msg_id"] if r else None
 
     def notifications(self, chat_id: int | None = None) -> list[sqlite3.Row]:
         if chat_id is None:

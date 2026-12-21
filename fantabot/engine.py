@@ -324,8 +324,13 @@ class Engine:
             if ranking == "wait":
                 return
             top, flop = ranking or (None, None)
-            text = self._finish(fmt.round_end(rnd, plan.regular, plan.deferred, self.cfg.tz, top, flop))
-            for chat in pending:
+            for chat in pending:  # testo per chat: i link puntano ai resoconti di quella chat
+                links = {}
+                for f in plan.regular:
+                    link = fmt.message_link(chat, self.db.notif_msg_id(chat, f"fx{f.id}:ft"))
+                    if link:
+                        links[f.id] = link
+                text = self._finish(fmt.round_end(rnd, plan.regular, plan.deferred, self.cfg.tz, top, flop, links))
                 self._send(chat, key, text, now)
         self._admin_summary(rnd, prefix, chats, now)
 
@@ -464,7 +469,7 @@ class Engine:
         if chat in self._dead_chats:
             return
         try:
-            self.notifier.send(chat, text)
+            msg_id = self.notifier.send(chat, text)
         except NotifyPermanentError as exc:
             # Riprovare non serve: si smette di scrivere a questa chat fino al prossimo riavvio.
             self._dead_chats.add(chat)
@@ -477,7 +482,7 @@ class Engine:
             self.db.log_event(now, "send_error", f"{key} -> {chat}: {exc}")
             log.error("Invio %s alla chat %s fallito: %s (riprovo al prossimo ciclo)", key, chat, exc)
             return
-        self.db.mark(chat, key, "sent", now)
+        self.db.mark(chat, key, "sent", now, msg_id if isinstance(msg_id, int) else None)
         log.info("Inviato %s alla chat %s", key, chat)
 
     # ================================================================== varie

@@ -48,7 +48,8 @@ class TelegramNotifier:
         self._url = f"https://api.telegram.org/bot{token}/sendMessage"
         self._timeout = timeout
 
-    def send(self, chat_id: int, text: str) -> None:
+    def send(self, chat_id: int, text: str) -> int | None:
+        """Invia il messaggio e restituisce il suo message_id (serve per i link ai messaggi)."""
         payload = {
             "chat_id": chat_id,
             "text": text,
@@ -74,7 +75,7 @@ class TelegramNotifier:
                 continue
             retry_after = check_response(resp.status_code, data)
             if retry_after is None:
-                return
+                return (data.get("result") or {}).get("message_id")
             if attempt == 2:
                 raise NotifyError("Telegram HTTP 429: troppe richieste")
             log.warning("Telegram: troppe richieste, attendo %ss", retry_after)

@@ -270,23 +270,42 @@ def num_it(x: float, decimals: int = 2) -> str:
 
 
 def _score_row(n: int, s) -> str:
-    events = " ".join(s.events)
-    tail = f" · {events}" if events else ""
-    return f"{n}. {_e(s.name)} ({_e(s.team)}) <b>{num_it(s.total)}</b> · voto {num_it(s.rating, 1)}{tail}"
+    """ "1. N. Rovella (Lazio) <b>15</b> (9 + ⚽ ⚽)", "… <b>−1,5</b> (4,5 − 6 gol subiti)" """
+    detail = num_it(s.vote)
+    bonus = [_e(t) for t, v in s.events if v >= 0]
+    malus = [_e(t) for t, v in s.events if v < 0]
+    if bonus:
+        detail += " + " + " ".join(bonus)
+    if malus:
+        detail += " − " + " ".join(malus)
+    return f"{n}. {_e(s.name)} ({_e(s.team)}) <b>{num_it(s.total)}</b> ({detail})"
 
 
 def top_flop_block(top: list, flop: list) -> list[str]:
-    out = ["", "🔝 <b>Top</b> (fantavoto · voto SofaScore · bonus/malus)"]
+    out = ["", "🔝 <b>Top</b> (voto + bonus/malus)"]
     out.extend(_score_row(n, s) for n, s in enumerate(top, 1))
     out.extend(["", "🔻 <b>Flop</b>"])
     out.extend(_score_row(n, s) for n, s in enumerate(flop, 1))
     return out
 
 
+def message_link(chat_id: int, msg_id: int | None) -> str | None:
+    """Link a un messaggio: Telegram li dà solo per supergruppi e canali (id -100...), non per i gruppi base."""
+    chat = str(chat_id)
+    if msg_id is None or not chat.startswith("-100"):
+        return None
+    return f"https://t.me/c/{chat[4:]}/{msg_id}"
+
+
 def round_end(rnd: int, regular: list[Fixture], deferred: list[Fixture], tz: ZoneInfo,
-              top: list | None = None, flop: list | None = None) -> str:
+              top: list | None = None, flop: list | None = None, links: dict[int, str] | None = None) -> str:
+    """links: id partita -> link al suo resoconto; il risultato diventa un link (un tocco e si torna su)."""
     out = [f"🏁 <b>{round_label(rnd).capitalize()} terminata</b>", ""]
-    out.extend(score_line(f) for f in regular if f.status == FINISHED)
+    for f in regular:
+        if f.status != FINISHED:
+            continue
+        link = (links or {}).get(f.id)
+        out.append(f'<a href="{escape(link)}">{score_line(f)}</a>' if link else score_line(f))
     if top and flop:
         out.extend(top_flop_block(top, flop))
     if deferred:
@@ -317,7 +336,7 @@ def with_source(text: str, source: str | None) -> str:
     return f"{text}\n\n<code>Fonte: {_e(source)}</code>" if source else text
 
 
-_TAGS = re.compile(r"</?(b|i|code)>|<blockquote[^>]*>|</blockquote>")
+_TAGS = re.compile(r"</?(b|i|code)>|<blockquote[^>]*>|</blockquote>|<a [^>]*>|</a>")
 
 
 def to_plain(text: str) -> str:

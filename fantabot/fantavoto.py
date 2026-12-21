@@ -3,8 +3,12 @@
 Gol, assist, cartellini, autogol e rigori sbagliati vengono dagli incidenti (gli stessi del
 resoconto); gol subiti, rigori parati e minuti del portiere dalle statistiche delle formazioni.
 I giocatori si abbinano per nome: incidenti e formazioni arrivano dalla stessa fonte.
+Il voto SofaScore (un decimale) viene arrotondato al mezzo punto, come una pagella: 8,8 → 9,
+8,2 → 8, 9,3 → 9,5.
 """
 from __future__ import annotations
+
+import math
 
 from dataclasses import dataclass, field
 
@@ -39,13 +43,23 @@ def parse_bonus(text: str | None) -> dict[str, float]:
     return values
 
 
+def half_point(rating: float) -> float:
+    """Arrotonda al mezzo punto più vicino (a metà strada si arrotonda in su): 8,75 → 9, 8,7 → 8,5."""
+    return math.floor(rating * 2 + 0.5 + 1e-9) / 2
+
+
 @dataclass
 class Score:
     name: str
     team: str
-    rating: float
-    total: float
-    events: list[str] = field(default_factory=list)  # es. ["⚽", "⚽", "🅰️", "🟨"]
+    rating: float  # voto SofaScore originale
+    vote: float  # voto arrotondato al mezzo punto
+    total: float  # fantavoto = vote + bonus/malus
+    events: list[tuple[str, float]] = field(default_factory=list)  # es. [("⚽", 3), ("🟨", -0.5)]
+
+    @property
+    def tokens(self) -> list[str]:
+        return [t for t, _ in self.events]
 
 
 def match_scores(fx: Fixture, lineups: Lineups, incidents: list[Incident], bonus: dict[str, float]) -> list[Score]:
@@ -63,32 +77,25 @@ def match_scores(fx: Fixture, lineups: Lineups, incidents: list[Incident], bonus
             cards = {i.detail for i in mine if i.kind == "card" and i.is_home == is_home}
             missed = sum(1 for i in mine if i.kind == "missed_penalty" and i.is_home == is_home)
 
-            total = p.rating
-            events: list[str] = []
-            total += goals * bonus["gol"]
-            events += ["⚽"] * goals
-            total += assists * bonus["assist"]
-            events += ["🅰️"] * assists
+            events: list[tuple[str, float]] = []
+            events += [("⚽", bonus["gol"])] * goals
+            events += [("🅰️", bonus["assist"])] * assists
             if cards & {"red", "yellowRed"}:  # l'espulsione assorbe l'eventuale ammonizione
-                total += bonus["espulsione"]
-                events.append("🟥")
+                events.append(("🟥", bonus["espulsione"]))
             elif "yellow" in cards:
-                total += bonus["ammonizione"]
-                events.append("🟨")
-            total += own * bonus["autogol"]
-            events += ["autogol"] * own
-            total += missed * bonus["rigore_sbagliato"]
-            events += ["❌ rig. sbagliato"] * missed
+                events.append(("🟨", bonus["ammonizione"]))
+            events += [("autogol", bonus["autogol"])] * own
+            events += [("❌ rig. sbagliato", bonus["rigore_sbagliato"])] * missed
             if p.position == "G":
-                total += p.penalty_saves * bonus["rigore_parato"]
-                events += ["🧤 rig. parato"] * p.penalty_saves
+                events += [("🧤 rig. parato", bonus["rigore_parato"])] * p.penalty_saves
                 if p.goals_conceded:
-                    total += p.goals_conceded * bonus["gol_subito"]
-                    events.append(f"{p.goals_conceded} gol subit{'o' if p.goals_conceded == 1 else 'i'}")
+                    label = f"{p.goals_conceded} gol subit{'o' if p.goals_conceded == 1 else 'i'}"
+                    events.append((label, p.goals_conceded * bonus["gol_subito"]))
                 elif not p.substitute and (p.minutes or 0) >= FULL_MATCH:
-                    total += bonus["porta_inviolata"]
-                    events.append("porta inviolata")
-            out.append(Score(p.name, team, p.rating, round(total, 2), events))
+                    events.append(("porta inviolata", bonus["porta_inviolata"]))
+            vote = half_point(p.rating)
+            total = round(vote + sum(v for _, v in events), 2)
+            out.append(Score(p.name, team, p.rating, vote, total, events))
     return out
 
 

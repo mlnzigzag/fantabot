@@ -95,6 +95,8 @@ Top e flop vogliono voti e incidenti della stessa fonte, perché i giocatori si 
 
 Subito dopo la fine giornata parte il riepilogo per l'admin, costruito dalla tabella `events`: avvii, aggiornamenti, uso della riserva, errori della fonte e di Telegram, chat non raggiungibili. Copre il periodo dal riepilogo precedente.
 
+Il testo della fine giornata è composto per ogni chat: ogni risultato è un link al resoconto della partita in quella chat (`https://t.me/c/...`), costruito dal `message_id` che Telegram restituisce all'invio e che il bot salva in `notifications.msg_id`. Telegram dà questi link solo per supergruppi e canali.
+
 ### Riga della fonte
 
 Ogni messaggio finisce con `Fonte: SofaScore` o `Fonte: LiveScore` in monospace: la fonte dell'ultima risposta usata per comporlo (incidenti per i resoconti, formazioni per mattino e formazioni, calendario per countdown e inizio).
